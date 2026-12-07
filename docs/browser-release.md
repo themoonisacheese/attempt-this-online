@@ -85,3 +85,32 @@ avoid about 569 MB without removing any distributed source obligation. Keep
 per-profile runtime locks intact; JVM and other profiles are not covered by
 this GNU receipt. Verify exact LLD, SDK and linked Emscripten inputs and run the
 clean reconstruction/relink recipe before approving these leaves.
+
+## Python source-pack review
+
+The nine interpreter packs in the private 18-entry build were compared member
+by member against their checksum-locked recipe inputs. Matching bytes prove
+provenance of the pack, not permission for third-party code or data inside it.
+Each index entry needs the exact recipe source/dependency URLs, separately
+accessible notice files, and the relevant Pyodide core and wheel notices.
+Shared Pyodide system-library and standard-library notice gaps remain open.
+
+| Pack | Known notices and release status |
+| --- | --- |
+| Pip (esolang), Flax, Thunno | Preserve their MIT notices; Flax also needs mpmath and more-itertools notices. No additional pack-specific hold was identified. |
+| Regenerate | Preserve GPLv3 and explicitly link the exact matching `Regenerate/regenerate.py` and pinned corresponding source. No additional pack-specific hold was identified. |
+| Charcoal | Hold for Waf/Tendo attribution and unresolved permission for the hexdump Gist and Nick Craig-Wood snippets. Also needs regex, Brotli and liblzma notices. |
+| Jelly | Hold pending the source and terms for the exact 248,298-entry dictionary. Also needs SymPy and mpmath notices. |
+| Pyth | Review the historical CC BY-SA revisions and required attribution/change notices for the two Stack Overflow adaptations in `macros.py`; the root MIT license alone does not cover them. |
+| Thunno2 | The exact Python sources and project CC0 notice were preserved and passed Chromium after trimming stale bytecode. Hold the pack until the separate Corncob dictionary has a verified redistribution basis. |
+| Vyxal | Hold on separate dictionary and Vyncode JAR grounds: the source list cites LDC terms, and the `!` and `=` options explicitly invoke Java. Review the adapted Stack Overflow snippet too. Preserve NumPy, SymPy, mpmath, docopt MIT and num2words LGPL-2.1-or-later notices and document a tested local dependency replacement/repack route. |
+
+For Thunno2, the shipped `dictionary.py` word list equals both pinned
+[Corncob mirror A](https://raw.githubusercontent.com/jeremy-rifkin/Wordlist/df67e6e28bc9c8771816846a962500ec20fa5cfd/res/d.txt)
+and [mirror B](https://raw.githubusercontent.com/N1xis10t/Corncob/7037cd0b9fdeff08b34509beb66a89cb63af90fd/corncob_lowercase.txt)
+after trimming lines, selecting lengths 4–8 and lowercasing: 32,095 entries,
+zero positional mismatches. Mirror terms do not establish original donor rights.
+For Vyxal, the first 18,928 lines match the pinned
+[no-swears list](https://github.com/first20hours/google-10000-english/blob/d0736d492489198e4f9d650c7ab4143bc14c1e9e/google-10000-english-usa-no-swears.txt)
+after minimum-length filtering and lowercase/capitalized pairing, except
+`indexes`/`Indexes` become `indices`/`Indices`. Neither dictionary was replaced.
