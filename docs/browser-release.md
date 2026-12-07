@@ -53,7 +53,8 @@ there is no server execution API. Treat the whole export as downloadable.
    prove an arbitrary registry receipt was the one compiled into the app. Keep
    the receipt from that build and verify the editor on the intended host.
 4. On a private test host with the intended headers and asset paths, run the
-   exact enabled suite in sandboxed Chromium. Test malformed input, diagnostics,
+   exact enabled suite in sandboxed Chromium using the editor’s 60-second run
+   budget. Test malformed input, diagnostics,
    byte intake/output, output bounds, Stop and fresh-run recovery. For threaded
    runtimes verify actual worker shutdown; for Julia test Worker CSP and memory.
    Inventory the deployed files again before making the host public. Serve

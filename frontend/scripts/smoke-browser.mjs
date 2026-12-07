@@ -16,7 +16,8 @@ const [registry, catalog] = await Promise.all([
 ]);
 const requested = process.argv.slice(2);
 for (const language of requested) assert.ok(Object.hasOwn(registry, language), `Not staged: ${language}`);
-const fixtureTimeout = Number(process.env.ATO_TEST_FIXTURE_TIMEOUT || 25_000);
+// Match the editor’s 60-second run window for release verification.
+const fixtureTimeout = Number(process.env.ATO_TEST_FIXTURE_TIMEOUT || 60_000);
 assert.ok(Number.isInteger(fixtureTimeout) && fixtureTimeout > 0);
 const external = process.env.ATO_TEST_CDP;
 const browser = external
@@ -62,7 +63,8 @@ try {
           language, recipe: runtime.recipe,
           code: new TextEncoder().encode(fixture.code),
           input: new TextEncoder().encode(fixture.input || ''),
-          options: fixture.options || [], programArguments: fixture.arguments || [], timeout: 25,
+          options: fixture.options || [], programArguments: fixture.arguments || [],
+          timeout: Math.ceil(fixtureTimeout / 1000),
         });
       }), { language, runtime, fixture, base: base.href, fixtureTimeout });
       // The exact Exceptionally fixture prints before its explicit division by zero.

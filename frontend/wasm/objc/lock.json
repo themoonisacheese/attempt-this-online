@@ -55,7 +55,7 @@
     "C-lock.json": "093c635994e40e8c3794be9b7c5072542eb6e8f685f90cf1ec19864cb3c0e3b7",
     "LICENSES.txt": "8a89559c3334cabb7df3a852fa92bbe6bacf7ff9ce39d48e514ac8fffd0e2f38",
     "LLD-SYSROOT-LICENSES.txt": "7421dc171414e16a77884f7239e7339fccba12edb9654a04b74f7a44ed787e28",
-    "README.md": "16c665f2f281b952b2d9f5928bfb8ca938602452a9eb889b247ae8572beb55b3",
+    "README.md": "0f104fd3075c97a511e920d76def9f25073e4f39141aa45c93428472822ac47d",
     "build-cc1plus.sh": "a05115f05938e228c9d11970e87b2aeea0ea36aa6086c5b18d2e73ca7f1c4e3a",
     "cc1-output.patch": "06896cd434a7ee9e41a11632ee5b83859c6ed9e2b363c10e523d881ff7d659dd",
     "gcc-headers.json.gz": "29615ef9024173849b8bbed8e304fd0a2145c47d1dd934f14d6a07cc0f16481e",
@@ -76,8 +76,8 @@
     "relink-large.sh": "f91c7b3bce26bc395bf19625b5281f15c4411fa2d4d7f510dec2d47060bda1fe",
     "sources.sha256": "3672bea0bb65151d62cad22df4706712a9222961a5404eb9bdc696fcad300e40",
     "stage-clang.py": "248af9275bd624087f2ab8dec6577a1924ec71651efec812ed05c27014984c8a",
-    "stage-gcc.py": "cad99a9c23d35bc5b80bcf3bc43ca86f35122ab17dda6ce8da3d0a49391c43f8",
-    "stage-gxx.py": "248181c7c8f19a7ae7e3f8cdf550c6abea734a445c3b80d3869106349a1676d9",
+    "stage-gcc.py": "fc860170a02a59d88fa3a70795a17f284b6453be8b074efa1484a895290e381d",
+    "stage-gxx.py": "62bc9ed894891c2b32a5fec840f89d28927e5761e78dd72714f6ab2a3202f97b",
     "sysroot.pack.gz": "6ea90e40b3354e7158b794d1342876de6fcdc608334190fb69a7a7e09f9a2c75",
     "wat2wasm.wasm.gz": "fa78cfa1f3005de96e0aea29a2088875751a92435bf2537ae5939d7416d01818"
   }
