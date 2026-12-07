@@ -20,6 +20,7 @@ in each recipe’s `lock.json`. Keep these inputs private; no binary bundle is i
 | Build setting | Effect |
 | --- | --- |
 | Default | The shared [Pyodide 0.27.7](https://github.com/pyodide/pyodide/tree/0.27.7) runtime and the enabled [Python recipes](wasm/recipes). |
+| `ATO_WASM_PYTHON=0` | Omit the entire Pyodide asset tree and Python entries. Cannot be combined with `aheui` or `yaml`. |
 | `ATO_WASM_NATIVE=1` | Compile the Brainfuck semantic port with pinned WASI SDK 34.0. Linux x86-64 can fetch the toolchain; other hosts can supply it via `WASI_SDK_PATH`. The toolchain is not shipped to browsers. |
 | `ATO_WASM_LUA=1` | Compile the upstream Lua 5.5.1 CLI plus LuaFileSystem 1.9.0 with Emscripten 3.1.69. Set `EMCC` to the matching compiler if it isn't on `PATH`. |
 | `ATO_WASM_PORTS=tiny` | Add the seven smaller Brainfuck-family and OOOCODE ports. Additional experimental profiles can be selected with a comma-separated list. |
@@ -28,6 +29,8 @@ in each recipe’s `lock.json`. Keep these inputs private; no binary bundle is i
 Unsupported languages remain readable and editable in legacy links; supported ones run in a fresh worker, with source and stdin bytes, argv, separate stdout/stderr, and output bounds. Arguments and flags are only forwarded where the recipe implements them. Custom Bash scripts and the original Linux environment are not implemented. The existing permalink format is retained; links do not yet pin the runtime version.
 
 **Preview, not a public security review.** Workers isolate execution from the editor's thread but are not a security guarantee. Before publishing, review origin isolation (don't share an origin with sensitive apps), dependencies, and redistribution notices. Code in embedded share URLs is visible to the static host. Loading a link does not execute its program.
+
+See [the public release workflow](../docs/browser-release.md) before publishing any export.
 
 ## Verify and add runtimes
 

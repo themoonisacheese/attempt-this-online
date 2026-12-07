@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+import json
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+GATE = runpy.run_path(str(Path(__file__).with_name('check-browser-release.py')))
+
+
+class ReleaseTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.export = Path(temp.name)
+        self.put('index.html', '<!doctype html>')
+        self.put('wasm/python.js', '/* local worker */')
+        self.put('wasm/assets/LICENSE', 'Example notice')
+        self.registry = {'python': {'worker': 'python'}}
+        self.coverage = {'fixtureVerified': ['python']}
+        entry = {'source': ['https://example.org/source/v1.tar.gz'], 'notices': ['wasm/assets/LICENSE']}
+        self.review = {'app': dict(entry), 'languages': {'python': dict(entry)}}
+        index = GATE['render_index'](self.review, GATE['inventory'](self.export))
+        self.put('licenses/index.html', index)
+        self.review['files'] = GATE['inventory'](self.export)
+
+    def put(self, name, contents):
+        dest = self.export / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(contents)
+
+    def verify(self):
+        return GATE['verify'](self.export, self.registry, self.coverage, self.review)
+
+    def test_exact_release(self):
+        self.assertEqual(self.verify(), (1, 4))
+        self.assertIn('href="../wasm/assets/LICENSE"', (self.export / 'licenses/index.html').read_text())
+
+    def test_extra_unregistered_payload(self):
+        self.put('wasm/assets/unregistered/private.wasm', 'must not be deployed')
+        with self.assertRaisesRegex(ValueError, 'unexpected=.*private.wasm'):
+            self.verify()
+
+    def test_replaced_and_missing_paths(self):
+        self.put('wasm/python.js', 'different bytes')
+        (self.export / 'index.html').unlink()
+        with self.assertRaisesRegex(ValueError, 'missing=.*index.html.*changed=.*python.js'):
+            self.verify()
+
+    def test_symlink_not_followed(self):
+        (self.export / 'alias').symlink_to(self.export / 'wasm', target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'symlink.*alias'):
+            self.verify()
+
+    def test_languages_match_registry_and_verified_catalog(self):
+        self.registry['not-verified'] = self.registry['python']
+        with self.assertRaisesRegex(ValueError, 'exactly match'):
+            self.verify()
+        self.review['languages']['not-verified'] = self.review['languages']['python']
+        with self.assertRaisesRegex(ValueError, 'not in the verified catalog'):
+            self.verify()
+
+    def test_index_cannot_point_to_invented_local_notice(self):
+        self.review['app']['notices'] = ['unreviewed.txt']
+        with self.assertRaisesRegex(ValueError, 'nor an inventoried asset'):
+            self.verify()
+        self.review['app']['notices'] = ['javascript:alert(1)']
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_index_hash_alone_is_not_enough(self):
+        self.put('licenses/index.html', 'unrelated licenses')
+        self.review['files'] = GATE['inventory'](self.export)
+        with self.assertRaisesRegex(ValueError, 'licenses/index.html'):
+            self.verify()
+
+    def test_duplicate_manifest_keys_rejected(self):
+        self.put('duplicate.json', '{"files": {}, "files": {}}')
+        with self.assertRaisesRegex(ValueError, 'duplicate JSON key'):
+            GATE['load'](self.export / 'duplicate.json')
+
+
+if __name__ == '__main__':
+    unittest.main()

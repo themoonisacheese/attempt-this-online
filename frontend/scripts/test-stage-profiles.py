@@ -103,6 +103,31 @@ class StageProfilesTest(unittest.TestCase):
             self.assertEqual(list(dest.iterdir()), [])
 
 
+    def test_python_free_stage_removes_stale_pyodide_without_fetching(self):
+        main = runpy.run_path(str(STAGER))['main']
+        root = self.temp.parent
+        frontend = root / 'frontend'
+        frontend.mkdir()
+        (root / 'languages.json').write_text('{}')
+        registry = root / 'registry.json'
+        main.__globals__.update(FRONTEND=frontend, ASSETS=self.assets, REGISTRY=registry,
+                                fetch=lambda *_: self.fail('unexpected Python download'))
+        stale = self.assets / 'pyodide-0.27.7'
+        stale.mkdir()
+        (stale / 'private.tar').touch()
+        with patch.dict(os.environ, {'ATO_WASM_PYTHON': '0', 'ATO_WASM_PORTS': '',
+                                     'ATO_WASM_NATIVE': '0', 'ATO_WASM_LUA': '0'}):
+            main()
+        self.assertFalse(stale.exists())
+        self.assertEqual(registry.read_text(), '{}\n')
+
+    def test_python_assets_required_by_aheui_and_yaml(self):
+        enabled = self.stage.__globals__['python_enabled']
+        for profile in ('aheui', 'yaml'):
+            with patch.dict(os.environ, {'ATO_WASM_PYTHON': '0', 'ATO_WASM_PORTS': profile}):
+                with self.assertRaisesRegex(ValueError, 'require the Pyodide assets'):
+                    enabled()
+
     def test_asset_root_rejects_unmanaged_private_files_and_symlinks(self):
         validate = self.stage.__globals__['validate_asset_root']
         (self.assets / 'ghchost').mkdir()

@@ -84,19 +84,36 @@ try {
       return new URL(`run/?1=${deflateRawSync(encode(data)).toString('base64url')}`, base).href;
     };
     const execute = page.getByRole('button', { name: 'Execute', exact: true });
-    await page.goto(link('python', "import sys\nprint(input(),sys.argv[1])\nprint('stderr',file=sys.stderr)\nsys.exit(7)", 'stdin\n', ['argv']));
-    await execute.click();
-    await page.getByText('Exited with status code 7', { exact: true }).waitFor();
-    assert.equal(await page.locator('#stdout').inputValue(), 'stdin argv\n');
-    assert.equal(await page.locator('#stderr').inputValue(), 'stderr\n');
-    await page.goto(link('python', 'while True: pass'));
-    await execute.click();
-    await page.getByRole('button', { name: 'Stop', exact: true }).click();
-    await page.getByText('Stopped', { exact: true }).waitFor();
-    await page.goto(link('python', "print('x' * 150000)"));
-    await execute.click();
-    await page.getByText('stdout exceeded 128KiB and was truncated').waitFor();
-    assert.equal((await page.locator('#stdout').inputValue()).length, 128 * 1024);
+    if (registry.python) {
+      await page.goto(link('python', "import sys\nprint(input(),sys.argv[1])\nprint('stderr',file=sys.stderr)\nsys.exit(7)", 'stdin\n', ['argv']));
+      await execute.click();
+      await page.getByText('Exited with status code 7', { exact: true }).waitFor();
+      assert.equal(await page.locator('#stdout').inputValue(), 'stdin argv\n');
+      assert.equal(await page.locator('#stderr').inputValue(), 'stderr\n');
+      await page.goto(link('python', 'while True: pass'));
+      await execute.click();
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      await page.getByText('Stopped', { exact: true }).waitFor();
+      await page.goto(link('python', "print('x' * 150000)"));
+      await execute.click();
+      await page.getByText('stdout exceeded 128KiB and was truncated').waitFor();
+      assert.equal((await page.locator('#stdout').inputValue()).length, 128 * 1024);
+      console.log('ok editor stdin/argv/stderr/status, Stop and truncation');
+    } else if (registry.brainfuck) {
+      await page.goto(link('brainfuck', ',.', 'N'));
+      await execute.click();
+      await page.getByText('Exited with status code 0', { exact: true }).waitFor();
+      assert.equal(await page.locator('#stdout').inputValue(), 'N');
+      await page.goto(link('brainfuck', '+[]'));
+      await execute.click();
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      await page.getByText('Stopped', { exact: true }).waitFor();
+      await page.goto(link('brainfuck', ',.', 'R'));
+      await execute.click();
+      await page.getByText('Exited with status code 0', { exact: true }).waitFor();
+      assert.equal(await page.locator('#stdout').inputValue(), 'R');
+      console.log('ok native editor stdin/stdout/status, Stop and recovery');
+    }
     const unavailable = Object.keys(catalog).find(language => !Object.hasOwn(registry, language));
     if (unavailable) {
       const savedCode = 'Unstaged language fixture';
@@ -106,10 +123,13 @@ try {
       assert.equal(await page.locator('#code').inputValue(), savedCode);
     }
     // In an advanced permalink the options slot stores the custom script.
-    await page.goto(link('python', 'print(1)', '', [], ['utf-8']));
-    await page.getByText('Custom shell runners are not supported in the browser.').waitFor();
-    assert.ok(await execute.isDisabled());
-    console.log('ok editor stdin/argv/stderr/status, Stop, truncation, and legacy links');
+    const advancedLanguage = Object.keys(registry)[0];
+    if (advancedLanguage) {
+      await page.goto(link(advancedLanguage, '', '', [], ['utf-8']));
+      await page.getByText('Custom shell runners are not supported in the browser.').waitFor();
+      assert.ok(await execute.isDisabled());
+    }
+    console.log('ok legacy links');
   }
   assert.deepEqual(escaped, [], 'No code execution endpoint or third-party asset requests');
   if (failures.length) throw new AggregateError(failures, 'Browser runtime fixture failures');

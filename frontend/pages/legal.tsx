@@ -1,9 +1,11 @@
 import Head from 'next/head';
+import { useRouter } from 'next/router';
 
 import Footer from 'components/footer';
 import Navbar from 'components/navbar';
 
 export default function Legal() {
+  const { basePath } = useRouter();
   return (
     <>
       <Head><title>About this deployment – Attempt This Online</title></Head>
@@ -18,6 +20,9 @@ export default function Legal() {
             and settings in the URL, so treat the URL as the data itself. The static host may log requests.
           </p>
           <p>Review shared programs before running them. The browser worker is not a security guarantee.</p>
+          {process.env.NEXT_PUBLIC_LICENSE_INDEX === '1' && (
+            <p className="mt-4"><a className="underline" href={`${basePath}/licenses/`}>Licenses &amp; Source</a></p>
+          )}
         </main>
         <Footer />
       </div>

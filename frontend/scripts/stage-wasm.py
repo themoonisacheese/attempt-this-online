@@ -248,37 +248,55 @@ def stage_optional_profiles(temp, registry, catalog):
             (temp / name).rename(target)
 
 
+def stage_pyodide(stage, catalog):
+    stage.mkdir()
+    archive = fetch(f'https://registry.npmjs.org/pyodide/-/pyodide-{VERSION}.tgz',
+                    '89d5d952675eb08e11286e52c7238f1248ce71726e896db9703e73bef23dc343')
+    with tarfile.open(archive) as source:
+        for name in ('pyodide.js', 'pyodide.asm.js', 'pyodide.asm.wasm',
+                     'pyodide-lock.json', 'python_stdlib.zip'):
+            with source.extractfile(f'package/{name}') as src, (stage / name).open('wb') as dst:
+                shutil.copyfileobj(src, dst)
+    for name, url, sha256 in (
+        ('LICENSE-Pyodide.txt',
+         'https://raw.githubusercontent.com/pyodide/pyodide/0.27.7/LICENSE',
+         '1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5'),
+        ('LICENSE-CPython.txt',
+         'https://raw.githubusercontent.com/python/cpython/v3.12.7/LICENSE',
+         '3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf'),
+    ):
+        shutil.copyfile(fetch(url, sha256), stage / name)
+    registry, packages = stage_python_recipes(stage, catalog)
+    stage_pyodide_packages(stage, packages)
+    return registry
+
+
+def python_enabled():
+    value = os.getenv('ATO_WASM_PYTHON', '1')
+    if value not in {'0', '1'}:
+        raise ValueError('ATO_WASM_PYTHON must be 0 or 1')
+    if value == '0':
+        selected = {name.strip() for name in os.getenv('ATO_WASM_PORTS', '').split(',')}
+        if {'aheui', 'yaml'} & selected:
+            raise ValueError('aheui and yaml require the Pyodide assets (ATO_WASM_PYTHON=1)')
+    return value == '1'
+
+
 def main():
     validate_asset_root()
+    enabled = python_enabled()
     ASSETS.mkdir(parents=True, exist_ok=True)
     catalog = json.loads((FRONTEND.parent / 'languages.json').read_text())
     with tempfile.TemporaryDirectory(dir=ASSETS) as temp:
         stage = Path(temp) / PYO
-        stage.mkdir()
-        archive = fetch(f'https://registry.npmjs.org/pyodide/-/pyodide-{VERSION}.tgz',
-                        '89d5d952675eb08e11286e52c7238f1248ce71726e896db9703e73bef23dc343')
-        with tarfile.open(archive) as source:
-            for name in ('pyodide.js', 'pyodide.asm.js', 'pyodide.asm.wasm',
-                         'pyodide-lock.json', 'python_stdlib.zip'):
-                with source.extractfile(f'package/{name}') as src, (stage / name).open('wb') as dst:
-                    shutil.copyfileobj(src, dst)
-        for name, url, sha256 in (
-            ('LICENSE-Pyodide.txt',
-             'https://raw.githubusercontent.com/pyodide/pyodide/0.27.7/LICENSE',
-             '1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5'),
-            ('LICENSE-CPython.txt',
-             'https://raw.githubusercontent.com/python/cpython/v3.12.7/LICENSE',
-             '3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf'),
-        ):
-            shutil.copyfile(fetch(url, sha256), stage / name)
-        registry, packages = stage_python_recipes(stage, catalog)
-        stage_pyodide_packages(stage, packages)
+        registry = stage_pyodide(stage, catalog) if enabled else {}
         stage_native_runtimes(registry)
         stage_optional_profiles(Path(temp), registry, catalog)
         dest = ASSETS / PYO
         if dest.exists():
             shutil.rmtree(dest)
-        stage.rename(dest)
+        if enabled:
+            stage.rename(dest)
         output = Path(temp) / 'registry.json'
         output.write_text(json.dumps(registry, indent=2, sort_keys=True) + '\n')
         output.replace(REGISTRY)
