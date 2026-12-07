@@ -52,7 +52,10 @@ there is no server execution API. Treat the whole export as downloadable.
    a legal determination, prove external links provide complete source, or
    prove an arbitrary registry receipt was the one compiled into the app. Keep
    the receipt from that build and verify the editor on the intended host.
-4. On a private test host with the intended headers and asset paths, run the
+4. On loopback, `python3 scripts/serve-browser-preview.py out --base-path /ato`
+   provides the expected JVM/BEAM isolation and Julia Worker-only CSP for
+   a `/ato` export. The helper is deliberately not a production server.
+   Set `ATO_TEST_URL` to its printed URL and run the
    exact enabled suite in sandboxed Chromium using the editor’s 60-second run
    budget. Test malformed input, diagnostics,
    byte intake/output, output bounds, Stop and fresh-run recovery. For threaded
@@ -63,3 +66,22 @@ there is no server execution API. Treat the whole export as downloadable.
 The 87-ID historical checkpoint was 1.61 GB, above GitHub Pages’ published site
 limit. JVM and BEAM require cross-origin isolation headers; Julia also needs its
 Worker-specific CSP. Use a host that can preserve those rules as coverage grows.
+
+## GNU release rehearsal
+
+The five GNU C, C++, Objective-C, Objective-C++, and Fortran entries were
+restaged using the branch's **external** `ATO_WASM_PREBUILT_ROOT` layout and
+pinned offline source caches. All four stagers completed. Compared with
+the prior browser-tested copies, all 32 checked runtime JS/Wasm/archive/header
+assets were byte-identical. The Fortran `ATO_FORTRAN_SOURCE_CACHE` also produced
+a 193,064,960-byte source rehearsal tar. This verified packaging, **not** a
+clean compiler reconstruction or license clearance.
+
+For the release, place one digest-addressed copy of the ten common source
+inputs alongside the family-specific source/patch/notices and recipes. All
+four source deliveries currently contain that same 189,510,789-byte set
+(including the embedded copy in the Fortran source tar). Deduplication could
+avoid about 569 MB without removing any distributed source obligation. Keep
+per-profile runtime locks intact; JVM and other profiles are not covered by
+this GNU receipt. Verify exact LLD, SDK and linked Emscripten inputs and run the
+clean reconstruction/relink recipe before approving these leaves.
