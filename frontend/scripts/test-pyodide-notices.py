@@ -2,11 +2,13 @@
 
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 loader = importlib.util.spec_from_file_location('pyodide_notices', Path(__file__).with_name('pyodide-notices.py'))
 notices = importlib.util.module_from_spec(loader)
@@ -41,7 +43,7 @@ class StageNoticesTests(unittest.TestCase):
             'raw_notices': {'example.txt': {**spec(self.raw), 'url': self.url, 'extract': 'first-c-comment',
                                             'notice_sha256': spec(self.expected)['sha256']}},
             'sources': {'example': {'url': self.url, 'revision': 'synthetic'}},
-            'profiles': {'core': {'source': ['example'], 'notices': ['example.txt']}},
+            'profiles': {'core': {'source': ['example'], 'notices': ['example.txt'], 'assets': ['dummy.wasm']}},
             'expected_assets': {'dummy.wasm': spec(self.asset)}, 'unresolved': ['Still unresolved'],
         }
         self.write_manifest()
@@ -95,10 +97,45 @@ class StageNoticesTests(unittest.TestCase):
             notices.stage(self.dest, self.cache, offline=True)
         self.data['raw_notices']['example.txt']['url'] = self.url.replace('https:', 'http:')
         self.write_manifest()
-        with self.assertRaisesRegex(ValueError, 'Expected a pinned raw GitHub HTTPS notice URL'):
+        with self.assertRaisesRegex(ValueError, 'Expected a pinned official HTTPS notice URL'):
             notices.stage(self.dest, self.cache)
         self.assertFalse(self.dest.exists())
         self.assertFalse(self.opener.called)
+
+    def test_selected_profile_excludes_unselected_assets(self):
+        self.data['profiles']['optional'] = {'source': ['example'], 'notices': ['example.txt'], 'assets': ['absent.whl']}
+        self.data['expected_assets']['absent.whl'] = spec(b'not present')
+        self.write_manifest()
+        self.cached.write_bytes(self.raw)
+        notices.stage(self.dest, self.cache, offline=True, assets=self.pack, profiles=['core'])
+        idx = json.loads((self.dest / 'index.json').read_text())
+        self.assertEqual(list(idx['profiles']), ['core'])
+        with self.assertRaisesRegex(ValueError, 'Unknown or empty profile'):
+            notices.stage(self.root / 'unknown', self.cache, offline=True, profiles=['not-in-index'])
+
+    def test_wheel_member_pins_are_independently_verified(self):
+        stream = io.BytesIO()
+        with ZipFile(stream, 'w') as archive:
+            archive.writestr('module.so', b'side module bytes')
+            archive.writestr('LICENSE.txt', b'notice')
+        wheel = stream.getvalue()
+        (self.pack / 'tested.whl').write_bytes(wheel)
+        checked = {'tested.whl': {**spec(wheel), 'members': {'module.so': spec(b'side module bytes')}}}
+        self.assertEqual(notices.verify_assets(self.pack, checked), checked)
+        checked['tested.whl']['members']['module.so'] = spec(b'wrong in wheel')
+        with self.assertRaisesRegex(ValueError, 'Size or SHA-256 mismatch: tested.whl:module.so'):
+            notices.verify_assets(self.pack, checked)
+
+    def test_archive_notice_is_extracted_and_digest_checked(self):
+        stream = io.BytesIO()
+        with ZipFile(stream, 'w') as archive:
+            archive.writestr('Notice', self.expected)
+            archive.writestr('other_source.c', b'not a notice')
+        extract = {'extract': 'zip-member', 'member': 'Notice', 'notice_sha256': spec(self.expected)['sha256']}
+        self.assertEqual(notices.exact_notice(stream.getvalue(), extract, 'test'), self.expected)
+        extract['notice_sha256'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'Extracted notice SHA-256 mismatch'):
+            notices.exact_notice(stream.getvalue(), extract, 'test')
 
 
 if __name__ == '__main__':
