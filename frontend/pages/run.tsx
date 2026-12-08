@@ -31,55 +31,9 @@ const NEWLINE = '\n'.charCodeAt(0);
 
 const EMPTY_BUFFER = new Uint8Array([]);
 
-const SIGNALS: Record<number, string> = {
-  1: 'SIGHUP',
-  2: 'SIGINT',
-  3: 'SIGQUIT',
-  4: 'SIGILL',
-  5: 'SIGTRAP',
-  6: 'SIGABRT',
-  7: 'SIGBUS',
-  8: 'SIGFPE',
-  9: 'SIGKILL',
-  10: 'SIGUSR1',
-  11: 'SIGSEGV',
-  12: 'SIGUSR2',
-  13: 'SIGPIPE',
-  14: 'SIGALRM',
-  15: 'SIGTERM',
-  // 16 unused
-  17: 'SIGCHLD',
-  18: 'SIGCONT',
-  19: 'SIGSTOP',
-  20: 'SIGTSTP',
-  21: 'SIGTTIN',
-  22: 'SIGTTOU',
-  23: 'SIGURG',
-  24: 'SIGXCPU',
-  25: 'SIGXFSZ',
-  26: 'SIGVTALRM',
-  27: 'SIGPROF',
-  28: 'SIGWINCH',
-  29: 'SIGIO',
-  30: 'SIGPWR',
-  31: 'SIGSYS',
-};
-
-const statusToString = (
-  type: 'exited' | 'killed' | 'core_dumped' | 'unknown',
-  value: number,
-) => {
-  switch (type) {
-    case 'exited':
-      return `Exited with status code ${value}`;
-    case 'killed':
-      return `Killed by ${SIGNALS[value] || 'unknown signal'}`;
-    case 'core_dumped':
-      return `Killed by ${SIGNALS[value] || 'unknown signal'} and dumped core`;
-    default:
-      return 'Unknown status';
-  }
-};
+const statusToString = (type: 'exited' | 'stopped', value: number) => (
+  type === 'stopped' ? 'Stopped' : `Exited with status code ${value}`
+);
 
 const pluralise = (
   string: string,
@@ -112,7 +66,7 @@ function _Run(
   const [stderrEncoding, setStderrEncoding] = useState('utf-8');
 
   const [statusType, setStatusType] = useState<
-  'exited' | 'killed' | 'core_dumped' | 'unknown' | null
+  'exited' | 'stopped' | null
   >(null);
   const [statusValue, setStatusValue] = useState<number | null>(null);
   const [timing, setTiming] = useState('');
@@ -162,24 +116,27 @@ function _Run(
 
   const submit = async (event: SyntheticEvent) => {
     event.preventDefault();
+    if (!readyToSubmit) return;
     setSubmitting(true);
-
-    const headerBytes = ENCODERS[headerEncoding](header);
-    const footerBytes = ENCODERS[footerEncoding](footer);
-    const codeBytes = ENCODERS[codeEncoding!](code);
-    const combined = new Uint8Array([
-      ...headerBytes,
-      ...(headerBytes.length === 0 ? [] : [NEWLINE]),
-      ...codeBytes,
-      ...(footerBytes.length === 0 ? [] : [NEWLINE]),
-      ...footerBytes,
-    ]);
-    const inputBytes = ENCODERS[inputEncoding](input);
+    setStatusType(null);
+    setTiming('');
 
     let killCallback1: () => void;
     let pData;
 
     try {
+      const headerBytes = ENCODERS[headerEncoding](header);
+      const footerBytes = ENCODERS[footerEncoding](footer);
+      const codeBytes = ENCODERS[codeEncoding!](code);
+      const combined = new Uint8Array([
+        ...headerBytes,
+        ...(headerBytes.length === 0 ? [] : [NEWLINE]),
+        ...codeBytes,
+        ...(footerBytes.length === 0 ? [] : [NEWLINE]),
+        ...footerBytes,
+      ]);
+      const inputBytes = ENCODERS[inputEncoding](input);
+
       const payload = {
         language: language!,
         input: inputBytes,
@@ -187,14 +144,11 @@ function _Run(
         options: options!,
         programArguments: programArguments!,
         timeout: 60, // TODO
-        customRunner: isAdvanced
-          ? ENCODERS[customRunnerEncoding](customRunner)
-          : null,
       };
-      [killCallback1, pData] = await API.runWs(payload);
+      [killCallback1, pData] = API.runLocal(payload);
     } catch (e) {
       console.error(e);
-      notify('An error occurred; see the console for details');
+      notify(e instanceof Error ? e.message : 'Could not run program');
       setSubmitting(false);
       return;
     }
@@ -221,20 +175,7 @@ function _Run(
         setStatusType(data.Done.status_type);
         setStatusValue(data.Done.status_value);
 
-        setTiming(
-          `
-          Real time: ${data.Done.real / 1e9} s
-          Kernel time: ${data.Done.kernel / 1e9} s
-          User time: ${data.Done.user / 1e9} s
-          Maximum lifetime memory usage: ${data.Done.max_mem} KiB
-          Waits (voluntary context switches): ${data.Done.waits}
-          Preemptions (involuntary context switches): ${data.Done.preemptions}
-          Minor page faults: ${data.Done.minor_page_faults}
-          Major page faults: ${data.Done.major_page_faults}
-          Input operations: ${data.Done.input_ops}
-          Output operations: ${data.Done.output_ops}
-          `.trim().split('\n').map(s => s.trim()).join('\n'),
-        );
+        setTiming(`Browser elapsed time (including startup): ${(data.Done.elapsedMs / 1000).toFixed(3)} s`);
 
         if (data.Done.timed_out) {
           notify('The program ran for over 60 seconds and timed out');
@@ -292,7 +233,8 @@ function _Run(
         setCustomRunnerEncoding(loadedData.customRunnerEncoding);
         setIsAdvanced(true);
       } else {
-        setOptions([loadedData.options, parseList(loadedData.options)]);
+        const savedOptions = loadedData.options ?? '';
+        setOptions([savedOptions, parseList(savedOptions)]);
         setIsAdvanced(false);
       }
       setHeader(loadedData.header);
@@ -305,8 +247,8 @@ function _Run(
       setFooter(loadedData.footer);
       setFooterEncoding(loadedData.footerEncoding);
       setProgramArguments([
-        loadedData.programArguments,
-        parseList(loadedData.programArguments),
+        loadedData.programArguments ?? '',
+        parseList(loadedData.programArguments ?? ''),
       ]);
       setInput(loadedData.input);
       setInputEncoding(loadedData.inputEncoding);
@@ -464,7 +406,15 @@ ${markdownCode}
     notify('Copied to clipboard!');
   };
 
-  const readyToSubmit = !submitting && language && codeEncoding
+  const runtime = language ? API.runtimeFor(language) : undefined;
+  const cannotRun = !language ? null
+    : !runtime ? 'No browser runtime for this language yet. You can still edit and share it.'
+    : isAdvanced ? 'Custom shell runners are not supported in the browser.'
+    : runtime.requiresIsolation && typeof crossOriginIsolated !== 'undefined' && !crossOriginIsolated
+      ? 'This runtime requires cross-origin isolation (COOP/COEP).'
+    : options?.length && !runtime.options ? 'Interpreter options are not supported by this browser runtime yet.'
+    : null;
+  const readyToSubmit = !submitting && language && codeEncoding && !cannotRun
     && options !== null && programArguments !== null;
 
   const keyDownHandler = (e: any) => {
@@ -702,6 +652,7 @@ ${markdownCode}
               >
                 Input
               </CollapsibleText>
+              {cannotRun && <p className="mb-2" role="status">{cannotRun}</p>}
               <div className="flex mb-6 items-center">
                 <button
                   type="submit"
@@ -744,7 +695,7 @@ ${markdownCode}
                     disabled={!killCallback}
                     onClick={() => killCallback?.()}
                   >
-                    Kill
+                    Stop
                   </button>
                 )}
                 {statusType && (

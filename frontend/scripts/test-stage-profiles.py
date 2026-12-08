@@ -1,0 +1,163 @@
+"""Exercise the shared profile scheduler without compiling any interpreters."""
+import os
+import runpy
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+STAGER = Path(__file__).with_name('stage-wasm.py')
+
+
+class StageProfilesTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.temp = root / 'staging'
+        self.temp.mkdir()
+        self.assets = root / 'wasm/assets'
+        self.assets.mkdir(parents=True)
+        scripts = root / 'scripts'
+        scripts.mkdir()
+        for profile in ('ghchost', 'kics'):
+            (scripts / f'stage-{profile}.py').touch()
+            (self.assets.parent / f'{profile}.js').touch()
+        self.catalog = {'haskell': {}, 'curry_kics2': {}}
+        self.registry = {}
+        self.stage = runpy.run_path(str(STAGER))['stage_optional_profiles']
+        self.stage.__globals__.update(FRONTEND=root, ASSETS=self.assets)
+
+    def assert_profile_present(self, name):
+        self.assertTrue((self.assets / name / 'index.json').is_file())
+
+    def stage_runtime(self, script, dest):
+        if script == 'stage-kics.py':
+            self.assertTrue((dest.parent / 'ghchost/index.json').is_file())
+            language, worker = 'curry_kics2', 'kics'
+        else:
+            self.assertEqual(script, 'stage-ghchost.py')
+            language, worker = 'haskell', 'ghchost'
+        (dest / 'index.json').write_text('{}')
+        return {language: {'worker': worker, 'options': False}}
+
+    def test_dependency_can_read_fresh_private_leaf(self):
+        self.stage.__globals__['native_stage'] = self.stage_runtime
+        with patch.dict(os.environ, {'ATO_WASM_PORTS': 'kics,ghchost'}):
+            self.stage(self.temp, self.registry, self.catalog)
+        self.assert_profile_present('kics')
+        self.assert_profile_present('ghchost')
+
+    def test_dependency_is_required_even_with_old_public_files(self):
+        old = self.assets / 'ghchost'
+        old.mkdir()
+        self.stage_runtime('stage-ghchost.py', old)
+        with patch.dict(os.environ, {'ATO_WASM_PORTS': 'kics'}), self.assertRaisesRegex(ValueError, 'requires'):
+            self.stage(self.temp, self.registry, self.catalog)
+
+    def test_failure_does_not_replace_old_public_assets(self):
+        old = self.assets / 'ghchost'
+        old.mkdir()
+        (old / 'index.json').write_text('old')
+
+        def fail_kics(script, dest):
+            self.stage_runtime(script, dest)
+            if script == 'stage-kics.py':
+                raise RuntimeError('failed')
+            return {'haskell': {'worker': 'ghchost', 'options': False}}
+
+        self.stage.__globals__['native_stage'] = fail_kics
+        with patch.dict(os.environ, {'ATO_WASM_PORTS': 'kics,ghchost'}), self.assertRaisesRegex(RuntimeError, 'failed'):
+            self.stage(self.temp, self.registry, self.catalog)
+        self.assertEqual((old / 'index.json').read_text(), 'old')
+        self.assertFalse((self.assets / 'kics').exists())
+
+    def test_ktye_requires_explicit_opt_in_before_loading_stager(self):
+        (self.temp.parent / 'scripts/stage-ktye.py').touch()
+        with patch.dict(os.environ, {'ATO_WASM_PORTS': 'ktye', 'ATO_WASM_EXPERIMENTAL': '0'}):
+            with self.assertRaisesRegex(ValueError, 'Ktye.*experimental'):
+                self.stage(self.temp, self.registry, self.catalog)
+        self.assertEqual(self.registry, {})
+        self.assertFalse((self.temp / 'ktye').exists())
+
+    def test_ktye_is_removed_from_an_unselected_export(self):
+        (self.temp.parent / 'scripts/stage-ktye.py').touch()
+        stale = self.assets / 'ktye'
+        stale.mkdir()
+        (stale / 'k.wasm').touch()
+        with patch.dict(os.environ, {'ATO_WASM_PORTS': '', 'ATO_WASM_EXPERIMENTAL': '1'}):
+            self.stage(self.temp, self.registry, self.catalog)
+        self.assertFalse(stale.exists())
+        self.assertEqual(self.registry, {})
+
+    def test_ktye_rejects_unverified_assets_without_writing(self):
+        ktye = runpy.run_path(str(STAGER.with_name('stage-ktye.py')))['stage']
+        with tempfile.TemporaryDirectory() as tmp:
+            unverified = Path(tmp)
+            (unverified / 'k.js').write_bytes(b'x' * 61997)
+            dest = self.temp / 'ktye'
+            dest.mkdir()
+            with patch.dict(os.environ, {'ATO_WASM_EXPERIMENTAL': '1', 'ATO_KTYE_BUILD': tmp}):
+                with self.assertRaisesRegex(ValueError, 'checksum/size mismatch: k.js'):
+                    ktye(dest)
+            self.assertEqual(list(dest.iterdir()), [])
+
+
+    def test_python_free_stage_removes_stale_pyodide_without_fetching(self):
+        main = runpy.run_path(str(STAGER))['main']
+        root = self.temp.parent
+        frontend = root / 'frontend'
+        frontend.mkdir()
+        (root / 'languages.json').write_text('{}')
+        registry = root / 'registry.json'
+        main.__globals__.update(FRONTEND=frontend, ASSETS=self.assets, REGISTRY=registry,
+                                fetch=lambda *_: self.fail('unexpected Python download'))
+        stale = self.assets / 'pyodide-0.27.7'
+        stale.mkdir()
+        (stale / 'private.tar').touch()
+        with patch.dict(os.environ, {'ATO_WASM_PYTHON': '0', 'ATO_WASM_PORTS': '',
+                                     'ATO_WASM_NATIVE': '0', 'ATO_WASM_LUA': '0'}):
+            main()
+        self.assertFalse(stale.exists())
+        self.assertEqual(registry.read_text(), '{}\n')
+
+    def test_python_assets_required_by_aheui_and_yaml(self):
+        enabled = self.stage.__globals__['python_enabled']
+        for profile in ('aheui', 'yaml'):
+            with patch.dict(os.environ, {'ATO_WASM_PYTHON': '0', 'ATO_WASM_PORTS': profile}):
+                with self.assertRaisesRegex(ValueError, 'require the Pyodide assets'):
+                    enabled()
+
+    def test_asset_root_rejects_unmanaged_private_files_and_symlinks(self):
+        validate = self.stage.__globals__['validate_asset_root']
+        (self.assets / 'ghchost').mkdir()
+        validate()
+        manual = self.assets / 'manual-private'
+        manual.mkdir()
+        with self.assertRaisesRegex(ValueError, 'manual-private'):
+            validate()
+        manual.rmdir()
+        (self.assets / 'kics').symlink_to(self.assets / 'ghchost', target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'kics'):
+            validate()
+
+    def test_compiler_inputs_must_come_from_outside_checkout(self):
+        for profile in ('gcc', 'gxx', 'objc', 'fortran'):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as external:
+                root = runpy.run_path(str(STAGER.with_name(f'stage-{profile}.py')))['prebuilt_root']
+                inputs = Path(external) / profile
+                inputs.mkdir()
+                with patch.dict(os.environ, {'ATO_WASM_PREBUILT_ROOT': ''}):
+                    with self.assertRaisesRegex(ValueError, 'ATO_WASM_PREBUILT_ROOT'):
+                        root()
+                with patch.dict(os.environ, {'ATO_WASM_PREBUILT_ROOT': external}):
+                    self.assertEqual(root(), inputs.resolve())
+                inputs.rmdir()
+                inputs.symlink_to(STAGER.parent, target_is_directory=True)
+                with patch.dict(os.environ, {'ATO_WASM_PREBUILT_ROOT': external}):
+                    with self.assertRaisesRegex(ValueError, 'outside the checkout'):
+                        root()
+
+
+if __name__ == '__main__':
+    unittest.main()

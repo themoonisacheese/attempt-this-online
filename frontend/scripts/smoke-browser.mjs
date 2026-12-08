@@ -1,0 +1,141 @@
+// Start a static server serving frontend/out, then set ATO_TEST_URL to its base URL.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { deflateRawSync } from 'node:zlib';
+import { encode } from '@msgpack/msgpack';
+import { chromium } from 'playwright-core';
+
+const base = new URL(process.env.ATO_TEST_URL || 'http://127.0.0.1:8000/');
+if (!base.pathname.endsWith('/')) base.pathname += '/';
+const readJSON = async name => JSON.parse(await readFile(new URL(name, import.meta.url), 'utf8'));
+const [registry, catalog] = await Promise.all([
+  process.env.ATO_TEST_REGISTRY
+    ? JSON.parse(await readFile(process.env.ATO_TEST_REGISTRY, 'utf8'))
+    : readJSON('../lib/wasm-runtimes.generated.json'),
+  readJSON('../../languages.json'),
+]);
+const requested = process.argv.slice(2);
+for (const language of requested) assert.ok(Object.hasOwn(registry, language), `Not staged: ${language}`);
+// Match the editor’s 60-second run window for release verification.
+const fixtureTimeout = Number(process.env.ATO_TEST_FIXTURE_TIMEOUT || 60_000);
+assert.ok(Number.isInteger(fixtureTimeout) && fixtureTimeout > 0);
+const external = process.env.ATO_TEST_CDP;
+const browser = external
+  ? await chromium.connectOverCDP(external)
+  : await chromium.launch({ executablePath: process.env.ATO_CHROMIUM, chromiumSandbox: true });
+try {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const escaped = [];
+  const extraFixtures = { backhand: { code: "\"ol!,ld elWHro\"", output: 'Hello, World!' }, labyrinth: { code: '72.101.108:..111.44.32.87.111.114.108.100.33.@', output: 'Hello, World!' } }; // Upstream Labyrinth example
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin !== base.origin || url.pathname.includes('/api/')) escaped.push(request.url());
+  });
+  await page.goto(base.href);
+  const failures = [];
+  for (const [language, runtime] of Object.entries(registry)) {
+    if (requested.length && !requested.includes(language)) continue;
+    try {
+      const fixture = catalog[language].hello_world || extraFixtures[language];
+      assert.ok(fixture, `No catalog fixture for ${language}`);
+      const result = await page.evaluate(({ language, runtime, fixture, base, fixtureTimeout }) => new Promise((resolve, reject) => {
+        const worker = new Worker(new URL(`wasm/${runtime.worker}.js`, base));
+        const timer = setTimeout(() => { worker.terminate(); reject(Error(`${language} timed out`)); }, fixtureTimeout);
+        const out = [], err = [];
+        function finish() { clearTimeout(timer); worker.terminate(); }
+        worker.onerror = event => { finish(); reject(Error(event.message)); };
+        worker.onmessage = ({ data }) => {
+          switch (data.type) {
+            case 'stdout': out.push(...data.bytes); break;
+            case 'stderr': err.push(...data.bytes); break;
+            case 'error': finish(); reject(Error(data.message)); break;
+            case 'done': {
+              finish();
+              const decode = bytes => new TextDecoder().decode(Uint8Array.from(bytes));
+              resolve({ code: data.code, stdout: decode(out), stderr: decode(err) });
+              break;
+            }
+            default: finish(); reject(Error('Unexpected message'));
+          }
+        };
+        worker.postMessage({
+          language, recipe: runtime.recipe,
+          code: new TextEncoder().encode(fixture.code),
+          input: new TextEncoder().encode(fixture.input || ''),
+          options: fixture.options || [], programArguments: fixture.arguments || [],
+          timeout: Math.ceil(fixtureTimeout / 1000),
+        });
+      }), { language, runtime, fixture, base: base.href, fixtureTimeout });
+      // The exact Exceptionally fixture prints before its explicit division by zero.
+      const expectedCode = language === 'exceptionally' ? 1 : 0;
+      assert.equal(result.code, expectedCode, `${language}: ${result.stderr}`);
+      if (language === 'exceptionally') assert.match(result.stderr, /ZeroDivisionError/);
+      // Upstream marks Elm xfail: pinned native elm-line prints lowercase hello.
+      const expectedOutput = { elm: 'hello\n', picat: 'Hello, World!' }[language] ?? fixture.output;
+      assert.equal(result.stdout, expectedOutput, `${language} stdout`);
+      console.log(`ok ${language}`);
+    } catch (error) {
+      failures.push(new Error(`${language}: ${error.message}`));
+      console.error(`not ok ${language}: ${error.message}`);
+    }
+  }
+  if (!requested.length) {
+    const link = (language, code, input = '', argv = [], extra = []) => {
+      const data = [language, '', '', 'utf-8', code, 'utf-8', '', 'utf-8', JSON.stringify(argv), input, 'utf-8', ...extra];
+      return new URL(`run/?1=${deflateRawSync(encode(data)).toString('base64url')}`, base).href;
+    };
+    const execute = page.getByRole('button', { name: 'Execute', exact: true });
+    if (registry.python) {
+      await page.goto(link('python', "import sys\nprint(input(),sys.argv[1])\nprint('stderr',file=sys.stderr)\nsys.exit(7)", 'stdin\n', ['argv']));
+      await execute.click();
+      await page.getByText('Exited with status code 7', { exact: true }).waitFor();
+      assert.equal(await page.locator('#stdout').inputValue(), 'stdin argv\n');
+      assert.equal(await page.locator('#stderr').inputValue(), 'stderr\n');
+      await page.goto(link('python', 'while True: pass'));
+      await execute.click();
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      await page.getByText('Stopped', { exact: true }).waitFor();
+      await page.goto(link('python', "print('x' * 150000)"));
+      await execute.click();
+      await page.getByText('stdout exceeded 128KiB and was truncated').waitFor();
+      assert.equal((await page.locator('#stdout').inputValue()).length, 128 * 1024);
+      console.log('ok editor stdin/argv/stderr/status, Stop and truncation');
+    } else if (registry.brainfuck) {
+      await page.goto(link('brainfuck', ',.', 'N'));
+      await execute.click();
+      await page.getByText('Exited with status code 0', { exact: true }).waitFor();
+      assert.equal(await page.locator('#stdout').inputValue(), 'N');
+      await page.goto(link('brainfuck', '+[]'));
+      await execute.click();
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      await page.getByText('Stopped', { exact: true }).waitFor();
+      await page.goto(link('brainfuck', ',.', 'R'));
+      await execute.click();
+      await page.getByText('Exited with status code 0', { exact: true }).waitFor();
+      assert.equal(await page.locator('#stdout').inputValue(), 'R');
+      console.log('ok native editor stdin/stdout/status, Stop and recovery');
+    }
+    const unavailable = Object.keys(catalog).find(language => !Object.hasOwn(registry, language));
+    if (unavailable) {
+      const savedCode = 'Unstaged language fixture';
+      await page.goto(link(unavailable, savedCode));
+      await page.getByText('No browser runtime for this language yet.', { exact: false }).waitFor();
+      assert.ok(await execute.isDisabled());
+      assert.equal(await page.locator('#code').inputValue(), savedCode);
+    }
+    // In an advanced permalink the options slot stores the custom script.
+    const advancedLanguage = Object.keys(registry)[0];
+    if (advancedLanguage) {
+      await page.goto(link(advancedLanguage, '', '', [], ['utf-8']));
+      await page.getByText('Custom shell runners are not supported in the browser.').waitFor();
+      assert.ok(await execute.isDisabled());
+    }
+    console.log('ok legacy links');
+  }
+  assert.deepEqual(escaped, [], 'No code execution endpoint or third-party asset requests');
+  if (failures.length) throw new AggregateError(failures, 'Browser runtime fixture failures');
+  await context.close();
+} finally {
+  await browser.close();
+}
