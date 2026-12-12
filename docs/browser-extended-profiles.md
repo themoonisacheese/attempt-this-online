@@ -17,7 +17,11 @@ maintainer build is ready only when it stages those exact IDs from documented,
 verified inputs in one clean checkout and passes cold fixtures against that
 one export. In particular Kotlin still fails the 60 s combined check on the
 previous JVM profile; its separate CheerpJ catalog pass is not an integrated
-result. Husk and J-uby now stage together through the common scheduler, but that
+result. A private Debian ARM64 HotSpot 17.0.21.1 guest under Unkernel proved
+real mixed-mode JIT in 13.488 seconds with a named compiled method and exact
+checksum. A separate cold run of the original Kotlin 1.9.21 fixture on that
+guest started Kotlin, but reached the unchanged 60-second limit before a guest
+terminal result. This alternative does not close the Kotlin gate. Husk and J-uby now stage together through the common scheduler, but that
 small build does not verify the whole selection.
 
 ## Private 104-ID target selection (not an acceptance result)
@@ -45,8 +49,10 @@ passes. Do not copy the historical export as a source of inputs.
 
 Husk and J-uby passed the catalog and editor Stop/recovery checks from one
 fresh private Next export alongside Ruby and the GHC host. The full Husk
-focused suite was not completed in that run. Funky2's combined scheduler path
-has a staging regression test but is not yet a real combined export result.
+focused suite was not completed in that run. A separate egress-isolated build
+staged all three held profiles, including Funky2, together from verified local
+inputs; its browser checks stopped at sandbox-harness preflight before running
+any fixtures. Do not count it as a three-profile browser pass.
 
 ## Combined Linux preview
 
