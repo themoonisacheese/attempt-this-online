@@ -17,7 +17,36 @@ maintainer build is ready only when it stages those exact IDs from documented,
 verified inputs in one clean checkout and passes cold fixtures against that
 one export. In particular Kotlin still fails the 60 s combined check on the
 previous JVM profile; its separate CheerpJ catalog pass is not an integrated
-result. Previously separate Husk and J-uby builds also need integrated inputs.
+result. Husk and J-uby now stage together through the common scheduler, but that
+small build does not verify the whole selection.
+
+## Private 104-ID target selection (not an acceptance result)
+
+This selection maps the historical 96 registry IDs onto current stage names,
+then adds Scala.js and the seven Linux-in-browser IDs. Supply verified inputs
+for each profile from its own recipe before building. A normal `npm run build`
+without those external inputs does **not** produce these runtimes.
+
+```sh
+export ATO_WASM_PYTHON=1 ATO_WASM_NATIVE=1 ATO_WASM_LUA=1 ATO_WASM_EXPERIMENTAL=1
+export ATO_WASM_PORTS=aheui,beam,clang,cognate,crystal,curry,elm,filters,fortran,gcc,ghchost,gocompiler,guile,gxx,haskell,husk-private,j-uby-private,jlang,julia,jvm,jvmmore,kics,koka,kotlin,ktye,legacymes,managed,math,ml,neko,nibbles,nim,objc,perl,php,powershell,python2,raku,ruby,rustlang,scala,scala3-js,script,shell,special,swipl,tex,tiny,unkernel,unkernel-gcc,wasi,webr,webvm,whython,yaml,zig
+```
+
+Use a disposable checkout, the [held-runtime marker and per-profile opt-ins](../frontend/wasm/held-golf-private/README.md),
+the [Scala bootstrap recipe](../frontend/wasm/scala3-js/rebuild/README.md),
+and the Linux settings below (retain all selected profiles and keep Python,
+native Brainfuck, and Lua on). The build still requires the offline Kotlin
+layer, the non-frontend GNU guest image, and all other profile-specific inputs.
+Compare the built registry IDs against `languages.json` minus `chapel` and
+`dyalog_apl`, and then smoke the actual export; counting IDs alone isn't an
+acceptance test. Record historical fixture exceptions (including the modern
+Ktye fixture) separately rather than presenting them as unchanged catalog
+passes. Do not copy the historical export as a source of inputs.
+
+Husk and J-uby passed the catalog and editor Stop/recovery checks from one
+fresh private Next export alongside Ruby and the GHC host. The full Husk
+focused suite was not completed in that run. Funky2's combined scheduler path
+has a staging regression test but is not yet a real combined export result.
 
 ## Combined Linux preview
 

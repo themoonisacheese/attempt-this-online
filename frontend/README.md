@@ -45,7 +45,6 @@ For a Python language, add a pinned source-selection and entry point under `wasm
 
 For an independent native host, add a reproducible staging recipe and a classic Worker returning `{type: 'stdout'|'stderr', bytes}`, then `{type: 'done', code, truncated: [stdoutTruncated, stderrTruncated]}`, or `{type: 'error', message}` on startup failure. Bound output inside the worker. Compare the catalog fixture plus stdin, argv, errors, and exit status; document differences instead of claiming compatibility from a successful hello-world alone.
 
-The [private Funky2](wasm/legacymes/README.md) stage requires its separate explicit opt-in.
-[Husk](wasm/hsgolf-private/README.md) and [J-uby](wasm/private-golf/README.md) have separate private harnesses and are not enabled by the common stager. The JVM stager’s default demo-comparison input is distinct from the separate source-built JavaBox evidence.
+The [private Funky2](wasm/legacymes/README.md), [Husk and J-uby](wasm/held-golf-private/README.md) stages are opt-in only, require a marked disposable checkout when using the common build, and may not be deployed. The JVM stager’s default demo-comparison input is distinct from the separate source-built JavaBox evidence.
 
 See the [runtime coverage checkpoint](../docs/browser-runtime-progress.md) for verified IDs, build profiles, and current blockers. The [full runtime catalog](../docs/browser-runtime-catalog.md) links original runner and image recipes. If serving SWI-Prolog, retain and link its corresponding source at `wasm/assets/swipl/sources/README.md`.
