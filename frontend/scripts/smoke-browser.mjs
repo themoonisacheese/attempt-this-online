@@ -15,6 +15,16 @@ const [registry, catalog] = await Promise.all([
   readJSON('../../languages.json'),
 ]);
 const requested = process.argv.slice(2);
+if (process.env.ATO_TEST_EXPECT_104 === '1') {
+  assert.equal(requested.length, 0, 'Use the full smoke suite for the 104-runtime target');
+  const expected = Object.keys(catalog).filter(id => id !== 'chapel' && id !== 'dyalog_apl').sort();
+  assert.equal(expected.length, 104, 'The 104-runtime acceptance target needs review after a catalog change');
+  const actual = Object.keys(registry).sort();
+  const missing = expected.filter(id => !Object.hasOwn(registry, id));
+  const extra = actual.filter(id => !expected.includes(id));
+  assert.ok(!missing.length && !extra.length,
+    `104-runtime target mismatch: missing=${missing.join(',') || 'none'}; extra=${extra.join(',') || 'none'}`);
+}
 for (const language of requested) assert.ok(Object.hasOwn(registry, language), `Not staged: ${language}`);
 // Match the editor’s 60-second run window for release verification.
 const fixtureTimeout = Number(process.env.ATO_TEST_FIXTURE_TIMEOUT || 60_000);

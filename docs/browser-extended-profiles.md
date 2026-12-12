@@ -41,9 +41,11 @@ the [Scala bootstrap recipe](../frontend/wasm/scala3-js/rebuild/README.md),
 and the Linux settings below (retain all selected profiles and keep Python,
 native Brainfuck, and Lua on). The build still requires the offline Kotlin
 layer, the non-frontend GNU guest image, and all other profile-specific inputs.
-Compare the built registry IDs against `languages.json` minus `chapel` and
-`dyalog_apl`, and then smoke the actual export; counting IDs alone isn't an
-acceptance test. Record historical fixture exceptions (including the modern
+Run `ATO_TEST_EXPECT_104=1 npm run smoke:browser` against the actual export.
+This requires the exact catalog IDs minus `chapel` and `dyalog_apl`, **including
+the held languages**, then runs the full browser suite. The private build
+includes the held profiles from operator-supplied inputs; a fixture result is
+not a redistribution decision. Counting IDs alone isn't an acceptance test. Record historical fixture exceptions (including the modern
 Ktye fixture) separately rather than presenting them as unchanged catalog
 passes. Do not copy the historical export as a source of inputs.
 
