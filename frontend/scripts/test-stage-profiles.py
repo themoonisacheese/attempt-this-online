@@ -80,6 +80,29 @@ class StageProfilesTest(unittest.TestCase):
         self.assertEqual(self.registry, {})
         self.assertFalse((self.temp / 'ktye').exists())
 
+    def test_scala3_js_assets_require_a_private_build(self):
+        (self.temp.parent / 'scripts/stage-scala3-js.py').touch()
+        with patch.dict(os.environ, {'ATO_WASM_PORTS': 'scala3-js', 'ATO_WASM_EXPERIMENTAL': '0'}):
+            with self.assertRaisesRegex(ValueError, 'Scala.js asset staging is local-only'):
+                self.stage(self.temp, self.registry, self.catalog)
+        self.assertEqual(self.registry, {})
+        self.assertFalse((self.temp / 'scala3-js').exists())
+
+    def test_scala3_js_stages_existing_catalog_id(self):
+        (self.temp.parent / 'scripts/stage-scala3-js.py').touch()
+        (self.assets.parent / 'scala3-js.js').touch()
+        self.catalog['scala3'] = {}
+        def stage_scala(script, dest):
+            self.assertEqual(script, 'stage-scala3-js.py')
+            (dest / 'index.json').write_text('{}')
+            return {'scala3': {'worker': 'scala3-js', 'options': False}}
+
+        self.stage.__globals__['native_stage'] = stage_scala
+        with patch.dict(os.environ, {'ATO_WASM_PORTS': 'scala3-js', 'ATO_WASM_EXPERIMENTAL': '1'}):
+            self.stage(self.temp, self.registry, self.catalog)
+        self.assert_profile_present('scala3-js')
+        self.assertEqual(self.registry, {'scala3': {'worker': 'scala3-js', 'options': False}})
+
     def test_ktye_is_removed_from_an_unselected_export(self):
         (self.temp.parent / 'scripts/stage-ktye.py').touch()
         stale = self.assets / 'ktye'

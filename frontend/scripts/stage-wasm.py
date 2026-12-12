@@ -214,6 +214,8 @@ def stage_optional_profiles(temp, registry, catalog):
         raise ValueError('The JVM previews are local-only; set ATO_WASM_EXPERIMENTAL=1 to test them')
     if {'raku', 'julia', 'ktye'} & selected and os.getenv('ATO_WASM_EXPERIMENTAL') != '1':
         raise ValueError('Raku, Julia, and Ktye are local-only experimental profiles (ATO_WASM_EXPERIMENTAL=1)')
+    if 'scala3-js' in selected and os.getenv('ATO_WASM_EXPERIMENTAL') != '1':
+        raise ValueError('Scala.js asset staging is local-only pending release review (ATO_WASM_EXPERIMENTAL=1)')
     dependencies = {'yaml': 'wasi', 'nim': 'clang', 'cognate': 'clang',
                     'jvmmore': 'jvm', 'scala': 'jvm', 'kotlin': 'jvm',
                     'kics': 'ghchost', 'nibbles': 'ghchost', 'objc': 'gxx'}

@@ -1,6 +1,6 @@
 # ATO browser build
 
-The browser preview builds a static site: there is no execution endpoint or fallback to the original API. The default profile contains **10** runtimes. The **96/106** figure is the union of fixture results across local exports, not the contents of the default build or a claim that the assets can be published.
+The browser preview builds a static site: there is no execution endpoint or fallback to the original API. The default profile contains **10** runtimes. The **105/106** figure is the union of fixture results across local exports and probes, not the contents of the default build or a claim that the assets can be published. See [the extended profile checkpoints](../docs/browser-extended-profiles.md) for what still prevents a single 104-runtime build.
 
 ```sh
 cd frontend

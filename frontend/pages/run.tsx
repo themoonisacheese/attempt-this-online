@@ -652,6 +652,11 @@ ${markdownCode}
               >
                 Input
               </CollapsibleText>
+              {runtime?.worker === 'scala3-js' && (
+                <p className="mb-2 text-sm text-gray-700 dark:text-gray-300">
+                  Browser target: Scala.js. JVM-only libraries and numeric System.exit statuses are not supported.
+                </p>
+              )}
               {cannotRun && <p className="mb-2" role="status">{cannotRun}</p>}
               <div className="flex mb-6 items-center">
                 <button
