@@ -42,8 +42,9 @@ export function runLocal(request: RunRequest): [() => void, APIMessages] {
   if (runtime.requiresIsolation && !crossOriginIsolated) throw new Error('This runtime requires a cross-origin-isolated page');
   if (request.options.length && !runtime.options) throw new Error('Interpreter options are not supported yet');
   if ([...request.options, ...request.programArguments].some(arg => arg.includes('\0'))) throw new Error('Arguments cannot contain NUL bytes');
-  const worker = new Worker(`${basePath}/wasm/${runtime.worker}.js`);
   const started = performance.now();
+  const deadline = started + request.timeout * 1000;
+  const worker = new Worker(`${basePath}/wasm/${runtime.worker}.js`);
   let settled = false;
   let resolve!: (value: [RunAPIResponse, APIMessages | null]) => void;
   const next = (): APIMessages => new Promise(ok => { resolve = ok; });
@@ -75,8 +76,10 @@ export function runLocal(request: RunRequest): [() => void, APIMessages] {
     finish('exited', 1);
   }
 
-  const timer = setTimeout(() => finish('stopped', 0, true), request.timeout * 1000);
+  const timer = setTimeout(() => finish('stopped', 0, true), Math.max(0, deadline - performance.now()));
   worker.onmessage = ({ data }) => {
+    // A queued message can beat a delayed timer when the editor was busy.
+    if (performance.now() >= deadline) return finish('stopped', 0, true);
     switch (data.type) {
       case 'stdout': emit({ Stdout: data.bytes }); break;
       case 'stderr': emit({ Stderr: data.bytes }); break;

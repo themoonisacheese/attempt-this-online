@@ -28,17 +28,21 @@ if (process.env.ATO_TEST_EXPECT_104 === '1') {
 for (const language of requested) assert.ok(Object.hasOwn(registry, language), `Not staged: ${language}`);
 // Match the editor’s 60-second run window for release verification.
 const fixtureTimeout = Number(process.env.ATO_TEST_FIXTURE_TIMEOUT || 60_000);
-assert.ok(Number.isInteger(fixtureTimeout) && fixtureTimeout > 0);
+assert.ok(Number.isInteger(fixtureTimeout) && fixtureTimeout > 0 && fixtureTimeout <= 60_000,
+  'Fixture deadline must be between 1 and 60000 ms');
+if (process.env.ATO_TEST_EXPECT_104 === '1') {
+  assert.equal(fixtureTimeout, 60_000, 'The 104-runtime acceptance suite requires the editor deadline');
+}
 const external = process.env.ATO_TEST_CDP;
 const browser = external
   ? await chromium.connectOverCDP(external)
   : await chromium.launch({ executablePath: process.env.ATO_CHROMIUM, chromiumSandbox: true });
 try {
-  const context = await browser.newContext();
+  const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
   const escaped = [];
   const extraFixtures = { backhand: { code: "\"ol!,ld elWHro\"", output: 'Hello, World!' }, labyrinth: { code: '72.101.108:..111.44.32.87.111.114.108.100.33.@', output: 'Hello, World!' } }; // Upstream Labyrinth example
-  page.on('request', request => {
+  context.on('request', request => {
     const url = new URL(request.url());
     if (url.origin !== base.origin || url.pathname.includes('/api/')) escaped.push(request.url());
   });
@@ -50,20 +54,23 @@ try {
       const fixture = catalog[language].hello_world || extraFixtures[language];
       assert.ok(fixture, `No catalog fixture for ${language}`);
       const result = await page.evaluate(({ language, runtime, fixture, base, fixtureTimeout }) => new Promise((resolve, reject) => {
+        const deadline = performance.now() + fixtureTimeout;
         const worker = new Worker(new URL(`wasm/${runtime.worker}.js`, base));
-        const timer = setTimeout(() => { worker.terminate(); reject(Error(`${language} timed out`)); }, fixtureTimeout);
+        function expire() { finish(); reject(Error(`${language} timed out`)); }
+        const timer = setTimeout(expire, Math.max(0, deadline - performance.now()));
         const out = [], err = [];
         function finish() { clearTimeout(timer); worker.terminate(); }
         worker.onerror = event => { finish(); reject(Error(event.message)); };
         worker.onmessage = ({ data }) => {
+          if (performance.now() >= deadline) return expire();
           switch (data.type) {
-            case 'stdout': out.push(...data.bytes); break;
-            case 'stderr': err.push(...data.bytes); break;
+            case 'stdout': for (const byte of data.bytes) out.push(byte); break;
+            case 'stderr': for (const byte of data.bytes) err.push(byte); break;
             case 'error': finish(); reject(Error(data.message)); break;
             case 'done': {
               finish();
               const decode = bytes => new TextDecoder().decode(Uint8Array.from(bytes));
-              resolve({ code: data.code, stdout: decode(out), stderr: decode(err) });
+              resolve({ code: data.code, stdout: out, stderr: decode(err), truncated: data.truncated });
               break;
             }
             default: finish(); reject(Error('Unexpected message'));
@@ -83,7 +90,8 @@ try {
       if (language === 'exceptionally') assert.match(result.stderr, /ZeroDivisionError/);
       // Upstream marks Elm xfail: pinned native elm-line prints lowercase hello.
       const expectedOutput = { elm: 'hello\n', picat: 'Hello, World!' }[language] ?? fixture.output;
-      assert.equal(result.stdout, expectedOutput, `${language} stdout`);
+      assert.deepEqual(result.truncated, [false, false], `${language}: unexpected output truncation`);
+      assert.deepEqual(Buffer.from(result.stdout), Buffer.from(expectedOutput), `${language} stdout bytes`);
       console.log(`ok ${language}`);
     } catch (error) {
       failures.push(new Error(`${language}: ${error.message}`));

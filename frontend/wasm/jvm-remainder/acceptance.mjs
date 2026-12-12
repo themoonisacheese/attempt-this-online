@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from '../../node_modules/playwright-core/index.mjs';
 
 const catalog = JSON.parse(await readFile(new URL('../../../languages.json', import.meta.url)));
-const base = process.env.ATO_KOTLIN_URL;
+const base = new URL(process.env.ATO_KOTLIN_URL);
+if (!base.pathname.endsWith('/')) base.pathname += '/';
 const browser = await chromium.connectOverCDP(process.env.ATO_KOTLIN_CDP);
 const page = await browser.contexts()[0].newPage();
 const decoder = new TextDecoder();
@@ -14,28 +15,30 @@ function checkStatus(result, code) {
   assert.equal(result.code, code, decoder.decode(Uint8Array.from(result.stderr)));
 }
 
-async function run(language, code, { input = [], options = [], args = [], timeout = 90000 } = {}) {
-  return page.evaluate(({ language, code, input, options, args, timeout }) => new Promise(resolve => {
-    const worker = new Worker('/wasm/kotlin.js');
+async function run(language, code, { input = [], options = [], args = [] } = {}) {
+  return page.evaluate(({ language, code, input, options, args, base }) => new Promise(resolve => {
+    const deadline = performance.now() + 60_000;
+    const worker = new Worker(new URL('wasm/kotlin.js', base));
     const streams = { stdout: [], stderr: [] };
     function finish(result) {
       clearTimeout(timer);
       worker.terminate();
       resolve({ ...result, ...streams });
     }
-    const timer = setTimeout(() => finish({ type: 'timeout' }), timeout);
+    const timer = setTimeout(() => finish({ type: 'timeout' }), Math.max(0, deadline - performance.now()));
     worker.onmessage = ({ data }) => {
-      if (data.bytes) streams[data.type].push(...data.bytes);
+      if (performance.now() >= deadline) return finish({ type: 'timeout' });
+      if (data.bytes) { for (const byte of data.bytes) streams[data.type].push(byte); }
       else finish(data);
     };
     worker.onerror = error => finish({ type: 'error', message: error.message });
     worker.postMessage({ language, code: new TextEncoder().encode(code), input: Uint8Array.from(input),
-      options, programArguments: args, timeout: timeout / 1000 });
-  }), { language, code, input, options, args, timeout });
+      options, programArguments: args, timeout: 60 });
+  }), { language, code, input, options, args, base: base.href });
 }
 
 try {
-  await page.goto(base);
+  await page.goto(base.href);
   assert.equal(await page.evaluate(() => crossOriginIsolated), true);
   const {code, output} = catalog.kotlin.hello_world;
   for (let i = 1; i <= 2; i++) {
