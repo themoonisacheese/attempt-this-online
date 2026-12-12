@@ -32,7 +32,14 @@ network compiler, subprocess, guest-writable Wasm loader, or host filesystem.
 
 Use the already relocated toolchain created by `stage-haskell.py` and the
 assets created by `stage-ghchost.py`; the Nibbles stage doesn't duplicate or
-rebuild either compiler. From the repository root:
+rebuild either compiler. By default, staging downloads and verifies the six
+archives pinned in [sources.json](sources.json). To stage offline, set
+`ATO_NIBBLES_SOURCE_CACHE` to an external directory containing those six regular
+files named exactly as the keys in the manifest. The directory is read-only
+for staging. Missing, symlinked, or incorrect files fail without a network
+fallback. This setting is independent of `ATO_HASKELL_CACHE`.
+
+From the repository root:
 
 ```sh
 python3 frontend/scripts/stage-nibbles.py /tmp/site/wasm/assets/nibbles

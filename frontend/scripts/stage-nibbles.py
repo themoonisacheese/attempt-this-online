@@ -36,8 +36,19 @@ def replace(text, old, new):
 def download(root, name):
     path = root / name
     p = PINS[name]
-    sp.run(['curl', '-fsSL', '--retry', '2', '--proto', '=https', '--proto-redir', '=https',
-            '--max-time', '60', '-o', path, p['url']], check=True)
+    cache = os.environ.get('ATO_NIBBLES_SOURCE_CACHE')
+    if cache is None:
+        sp.run(['curl', '-fsSL', '--retry', '2', '--proto', '=https', '--proto-redir', '=https',
+                '--max-time', '60', '-o', path, p['url']], check=True)
+    else:
+        directory = Path(cache).resolve()
+        if not cache or directory.is_relative_to(FRONT.parent) or not directory.is_dir():
+            raise ValueError('ATO_NIBBLES_SOURCE_CACHE must be a directory outside the checkout')
+        source = directory / name
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f'Expected a regular Nibbles source archive: {source}')
+        # Verify and unpack the same private snapshot, without modifying the cache.
+        shutil.copyfile(source, path)
     with path.open('rb') as f:
         if hashlib.file_digest(f, 'sha256').hexdigest() != p['sha256']:
             raise ValueError(f'{name}: incorrect SHA-256')
