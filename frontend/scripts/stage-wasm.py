@@ -18,7 +18,7 @@ ASSETS = FRONTEND / 'public' / 'wasm' / 'assets'
 RECIPES = FRONTEND / 'wasm' / 'recipes'
 REGISTRY = FRONTEND / 'lib' / 'wasm-runtimes.generated.json'
 PYO = 'pyodide-' + VERSION
-CACHED = FRONTEND / '.next' / 'cache' / 'ato-wasm'
+CACHED = Path(os.environ.get('ATO_PYODIDE_CACHE', FRONTEND / '.next' / 'cache' / 'ato-wasm'))
 PYODIDE_PACKAGES = {'sympy', 'mpmath', 'regex', 'brotli', 'more-itertools', 'lzma', 'numpy1'}
 # These have missing or conflicting upstream grants; do not include by default.
 LICENSE_REVIEW = {'backhand', 'flip', 'minigolf'}
@@ -169,16 +169,11 @@ def native_stage(script, destination):
     return native.stage(destination)
 
 
-def stage_native_runtimes(registry):
+def stage_native_runtimes(temp, registry):
     if os.getenv('ATO_WASM_NATIVE') == '1':
-        registry.update(native_stage('stage-native.py', ASSETS))
-    else:
-        (ASSETS / 'native-brainfuck.wasm').unlink(missing_ok=True)
-    lua = ASSETS / 'native-lua'
+        registry.update(native_stage('stage-native.py', temp))
     if os.getenv('ATO_WASM_LUA') == '1':
-        registry.update(native_stage('stage-lua.py', lua))
-    elif lua.is_dir():
-        shutil.rmtree(lua)
+        registry.update(native_stage('stage-lua.py', temp / 'native-lua'))
 
 
 def optional_profiles():
@@ -330,13 +325,19 @@ def main():
     with tempfile.TemporaryDirectory(dir=ASSETS) as temp:
         stage = Path(temp) / PYO
         registry = stage_pyodide(stage, catalog) if enabled else {}
-        stage_native_runtimes(registry)
+        stage_native_runtimes(Path(temp), registry)
         stage_optional_profiles(Path(temp), registry, catalog)
-        dest = ASSETS / PYO
-        if dest.exists():
-            shutil.rmtree(dest)
-        if enabled:
-            stage.rename(dest)
+        # A failed optional stager must not delete or replace native assets
+        # belonging to the previous registry, or retain stale Lua files.
+        for name in (PYO, 'native-lua', 'native-brainfuck.wasm'):
+            dest = ASSETS / name
+            if dest.is_dir():
+                shutil.rmtree(dest)
+            else:
+                dest.unlink(missing_ok=True)
+            pending = Path(temp) / name
+            if pending.exists():
+                pending.rename(dest)
         output = Path(temp) / 'registry.json'
         output.write_text(json.dumps(registry, indent=2, sort_keys=True) + '\n')
         output.replace(REGISTRY)

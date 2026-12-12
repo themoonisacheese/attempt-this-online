@@ -12,7 +12,10 @@ python3 -m http.server 8000 --directory out
 `frontend/out` is a local preview artifact, not a release bundle. Build from a clean checkout: Next copies the contents of `public/`, so a runtime being disabled in the registry is not a redistribution boundary. For a project-subpath build, use
 `NEXT_PUBLIC_BASE_PATH=/your-repository npm run build`. For development, run
 `python3 scripts/stage-wasm.py` once before starting `npm run dev`. Build inputs are pinned and
-checksum-verified. The optional `gcc`, `gxx`, `objc`, and `fortran` stagers require
+checksum-verified. Set `ATO_PYODIDE_CACHE` to a writable external directory to
+reuse the SHA-256-named Pyodide distribution, packages, notices and interpreter
+source archives between clean builds. Cache misses or invalid hashes still
+trigger a verified download. The optional `gcc`, `gxx`, `objc`, and `fortran` stagers require
 `ATO_WASM_PREBUILT_ROOT` pointing outside the checkout, with corresponding
 `gcc/`, `gxx/`, `objc/`, and `fortran/` subdirectories containing the inputs named
 in each recipe’s `lock.json`. Keep these inputs private; no binary bundle is included. Visitors load artifacts from the static site as needed, not from a compiler server or a CDN.

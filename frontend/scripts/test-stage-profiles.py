@@ -156,6 +156,49 @@ class StageProfilesTest(unittest.TestCase):
             self.assertEqual(list(dest.iterdir()), [])
 
 
+    def test_failure_after_native_stage_preserves_previous_export(self):
+        root = self.temp.parent
+        (root / 'frontend').mkdir()
+        (root / 'languages.json').write_text('{}')
+        registry = root / 'registry.json'
+        registry.write_text('old registry')
+        bf = self.assets / 'native-brainfuck.wasm'
+        bf.write_bytes(b'old brainfuck')
+        lua = self.assets / 'native-lua'
+        lua.mkdir()
+        (lua / 'lua.js').write_bytes(b'old lua')
+
+        def build(script, dest):
+            self.assertEqual(script, 'stage-native.py')
+            (dest / bf.name).write_bytes(b'new brainfuck')
+            return {'brainfuck': {'worker': 'native-brainfuck', 'options': False}}
+
+        main = self.stage.__globals__['main']
+        main.__globals__.update(FRONTEND=root / 'frontend', REGISTRY=registry, native_stage=build)
+        with patch.dict(os.environ, {'ATO_WASM_PYTHON': '0', 'ATO_WASM_PORTS': 'missing',
+                                     'ATO_WASM_NATIVE': '1', 'ATO_WASM_LUA': '0'}):
+            with self.assertRaisesRegex(ValueError, 'Unknown ATO_WASM_PORTS'):
+                main()
+            self.assertEqual(bf.read_bytes(), b'old brainfuck')
+            self.assertEqual((lua / 'lua.js').read_bytes(), b'old lua')
+            self.assertEqual(registry.read_text(), 'old registry')
+            with patch.dict(os.environ, {'ATO_WASM_PORTS': ''}):
+                main()
+            self.assertEqual(bf.read_bytes(), b'new brainfuck')
+            self.assertFalse(lua.exists())
+
+    def test_external_pyodide_cache_requires_matching_digest(self):
+        with patch.dict(os.environ, {'ATO_PYODIDE_CACHE': str(self.temp)}):
+            fetch = runpy.run_path(str(STAGER))['fetch']
+        digest = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+        cached = self.temp / digest
+        cached.touch()
+        with patch('subprocess.run', side_effect=RuntimeError('cache miss')):
+            self.assertEqual(fetch('https://example.org/archive', digest), cached)
+            cached.write_bytes(b'invalid')
+            with self.assertRaisesRegex(RuntimeError, 'cache miss'):
+                fetch('https://example.org/archive', digest)
+
     def test_python_free_stage_removes_stale_pyodide_without_fetching(self):
         main = runpy.run_path(str(STAGER))['main']
         root = self.temp.parent

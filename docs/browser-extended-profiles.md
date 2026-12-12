@@ -53,8 +53,12 @@ Husk and J-uby passed the catalog and editor Stop/recovery checks from one
 fresh private Next export alongside Ruby and the GHC host. The full Husk
 focused suite was not completed in that run. A separate egress-isolated build
 staged all three held profiles, including Funky2, together from verified local
-inputs; its browser checks stopped at sandbox-harness preflight before running
-any fixtures. Do not count it as a three-profile browser pass.
+inputs. Its first browser check stopped before fixtures at sandbox preflight.
+After correcting the harness's parsing of Chromium utility process titles, a
+recheck of that same export (252/252 inventory hashes matched) passed Funky2,
+Husk, J-uby and Ruby catalog checks in network-isolated, sandboxed Chromium.
+Funky2 also passed argv, stdin, diagnostic and byte limits, active cancellation
+and fresh-worker recovery. This is not a full 104-ID build or a release grant.
 
 ## Combined Linux preview
 
