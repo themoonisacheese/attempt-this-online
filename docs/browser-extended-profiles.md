@@ -19,5 +19,31 @@ one export. In particular Kotlin still fails the 60 s combined check on the
 previous JVM profile; its separate CheerpJ catalog pass is not an integrated
 result. Previously separate Husk and J-uby builds also need integrated inputs.
 
+## Combined Linux preview
+
+All seven Linux guests above were staged together in one `/ato` Next export and
+passed their unchanged catalog fixtures in Chromium at the 60-second limit.
+The following uses the existing checksum-verified external caches; see the
+[interpreter inputs](../frontend/wasm/unkernel/README.md) and
+[GNU inputs](../frontend/wasm/unkernel-gcc/README.md) before building.
+
+```sh
+cd frontend
+npm ci
+ATO_WASM_PYTHON=0 ATO_WASM_NATIVE=0 ATO_WASM_EXPERIMENTAL=1 \
+ATO_WASM_PORTS=unkernel,unkernel-gcc \
+ATO_UNKERNEL_LOCAL_REVIEW=1 ATO_UNKERNEL_LANGUAGES=node,deno,sbcl,factor \
+ATO_UNKERNEL_INPUTS=/path/to/verified/interpreter-inputs \
+ATO_PRIVATE_UNKERNEL_GCC=1 ATO_UNKERNEL_GCC_INPUTS=/path/to/verified/gnu-inputs \
+NEXT_PUBLIC_BASE_PATH=/ato npm run build
+python3 scripts/serve-browser-preview.py out --base-path /ato
+# In a separate terminal with ATO_TEST_URL and sandboxed Chromium configured:
+node scripts/smoke-browser.mjs deno factor gdc gnat go_gcc node sbcl
+```
+
+This confirms the two profiles can coexist in one static build, not a
+source-only reconstruction of the GNU guest image. The combined build remains
+private: the source, notice and maintenance holds still apply.
+
 For a public build, review the actual assets rather than enabling all profiles,
 then follow the [release checklist](browser-release.md).
