@@ -44,7 +44,9 @@ try {
   const extraFixtures = { backhand: { code: "\"ol!,ld elWHro\"", output: 'Hello, World!' }, labyrinth: { code: '72.101.108:..111.44.32.87.111.114.108.100.33.@', output: 'Hello, World!' } }; // Upstream Labyrinth example
   context.on('request', request => {
     const url = new URL(request.url());
-    if (url.origin !== base.origin || url.pathname.includes('/api/')) escaped.push(request.url());
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || url.pathname.includes('/api/')) {
+      escaped.push(request.url());
+    }
   });
   await page.goto(base.href);
   const failures = [];
