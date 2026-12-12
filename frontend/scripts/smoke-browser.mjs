@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { encode } from '@msgpack/msgpack';
 import { chromium } from 'playwright-core';
+import { isPreviewRequest, isRakuGlue } from './smoke-requests.mjs';
 
 const base = new URL(process.env.ATO_TEST_URL || 'http://127.0.0.1:8000/');
 if (!base.pathname.endsWith('/')) base.pathname += '/';
@@ -41,18 +42,25 @@ try {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
   const escaped = [];
+  let rakuHash, glueCheck;
   const extraFixtures = { backhand: { code: "\"ol!,ld elWHro\"", output: 'Hello, World!' }, labyrinth: { code: '72.101.108:..111.44.32.87.111.114.108.100.33.@', output: 'Hello, World!' } }; // Upstream Labyrinth example
   context.on('request', request => {
     const url = new URL(request.url());
-    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || url.pathname.includes('/api/')) {
-      escaped.push(request.url());
-    }
+    if (isPreviewRequest(url, base)) return;
+    if (rakuHash && !glueCheck && url.protocol === 'blob:') {
+      // Only one import during the Raku fixture. Missing/unreadable bodies fail closed.
+      glueCheck = isRakuGlue(request, base, rakuHash).catch(() => false);
+    } else escaped.push(request.url());
   });
   await page.goto(base.href);
   const failures = [];
   for (const [language, runtime] of Object.entries(registry)) {
     if (requested.length && !requested.includes(language)) continue;
     try {
+      if (language === 'raku' && runtime.worker === 'raku') {
+        const pins = await readFile(new URL('../wasm/raku-modern/rakudo-evidence/sha256.txt', import.meta.url), 'utf8');
+        rakuHash = /^([a-f0-9]{64}) +moar\.js$/m.exec(pins)[1];
+      }
       const fixture = catalog[language].hello_world || extraFixtures[language];
       assert.ok(fixture, `No catalog fixture for ${language}`);
       const result = await page.evaluate(({ language, runtime, fixture, base, fixtureTimeout }) => new Promise((resolve, reject) => {
@@ -98,6 +106,13 @@ try {
     } catch (error) {
       failures.push(new Error(`${language}: ${error.message}`));
       console.error(`not ok ${language}: ${error.message}`);
+    } finally {
+      rakuHash = undefined;
+      if (glueCheck) {
+        assert.ok(await glueCheck, 'Unexpected or unverified blob request during Raku');
+        console.log('Verified local Raku bootstrap blob against moar.js pin');
+        glueCheck = undefined;
+      }
     }
   }
   if (!requested.length) {
