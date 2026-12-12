@@ -33,6 +33,14 @@ public final class FullFrames {
                     bytes = reframe(bytes);
                 var target = new ZipEntry(entry.getName());
                 target.setTimeLocal(java.time.LocalDateTime.of(2000, 1, 1, 0, 0));
+                if (args.length == 3 && args[2].equals("--store")) {
+                    // Trade transfer size for less work inflating compiler classes inside Wasm.
+                    var crc = new CRC32();
+                    crc.update(bytes);
+                    target.setMethod(ZipEntry.STORED);
+                    target.setSize(bytes.length);
+                    target.setCrc(crc.getValue());
+                }
                 out.putNextEntry(target);
                 out.write(bytes);
                 out.closeEntry();

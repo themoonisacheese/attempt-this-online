@@ -21,8 +21,21 @@ result. A private Debian ARM64 HotSpot 17.0.21.1 guest under Unkernel proved
 real mixed-mode JIT in 13.488 seconds with a named compiled method and exact
 checksum. A separate cold run of the original Kotlin 1.9.21 fixture on that
 guest started Kotlin, but reached the unchanged 60-second limit before a guest
-terminal result. This alternative does not close the Kotlin gate. Husk and J-uby now stage together through the common scheduler, but that
-small build does not verify the whole selection.
+terminal result. This alternative does not close the Kotlin gate.
+
+A separate [opt-in Kotlin/JVM 1.2.71 profile](../frontend/wasm/jvm-remainder/README.md)
+produced the exact unmodified Kotlin fixture and status 0 on a clean four-ID
+Next export. This is a **compiler downgrade**, not a 1.9.21 pass. The run took
+56.018 s from worker creation; JavaBox emitted startup thread exceptions on
+stderr. That probe also rejected six unrelated root font requests. After the
+font fix the common smoke passed APL (dzaima), Java, Kotlin, Quipu and legacy
+links on that four-entry selection. A fresh Kotlin script assigning a string
+to an `Int` failed as expected
+with a compiler diagnostic, empty stdout and status 1 in 47.644 s. The
+editor stopped a compiling worker and completed a fresh run, but
+this does not certify pthread shutdown. A typed function with argv and binary
+I/O and a smaller typed single-byte I/O script both exceeded 60 s in standalone
+legacy probes. Do not count this as reliable or compatibility-complete.
 
 ## Private 104-ID target selection (not an acceptance result)
 
@@ -39,8 +52,9 @@ export ATO_WASM_PORTS=aheui,beam,clang,cognate,crystal,curry,elm,filters,fortran
 Use a disposable checkout, the [held-runtime marker and per-profile opt-ins](../frontend/wasm/held-golf-private/README.md),
 the [Scala bootstrap recipe](../frontend/wasm/scala3-js/rebuild/README.md),
 and the Linux settings below (retain all selected profiles and keep Python,
-native Brainfuck, and Lua on). The build still requires the offline Kotlin
-layer, the non-frontend GNU guest image, and all other profile-specific inputs.
+native Brainfuck, and Lua on). For Kotlin choose exactly one: `ATO_KOTLIN_LAYER` (original, timeout)
+or `ATO_KOTLIN_LEGACY_ZIP` (older compiler experiment above). The build still
+requires the non-frontend GNU guest image and all other profile-specific inputs.
 Run `ATO_TEST_EXPECT_104=1 npm run smoke:browser` against the actual export.
 This requires the exact catalog IDs minus `chapel` and `dyalog_apl`, **including
 the held languages**, then runs the full browser suite. The private build

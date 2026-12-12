@@ -62,3 +62,38 @@ mega-phase ending `arrayConstructors`; a `-d out.jar` instead fails at Java
 NIO `deleteIfExists` or (when precreated) zipfs `checkAccess`. The stripped
 VM trace is not enough to assign a unique Java method to the overflow.
 No alternate Scala language/version, no registration or deploy.
+
+## Optional older compiler experiment (not a compatibility pass)
+
+The local scheduler can **instead** run JetBrains Kotlin/JVM **1.2.71**
+(`1.2.71-release-64`), using the built-in script compiler rather than the
+1.9.21 runner and scripting plugins. This does not support modern Kotlin
+syntax or library APIs. It executes fresh `.kts` bytes, not a Kotlin/JS
+translation or a prebuilt class. The fixed arguments are `-Xno-optimize
+-jvm-target 1.8 -script -- /ATO/code.kts`, followed by the script arguments.
+The script runs in the same JavaBox 21 environment, **not** a Java 8 VM.
+
+Supply the official [compiler ZIP](https://github.com/JetBrains/kotlin/releases/download/v1.2.71/kotlin-compiler-1.2.71.zip)
+(`e48292fdfed42f44230bc01f92ffd17002101d8c5aeedfa3dba3cb29c5b6ea7b`)
+outside the checkout. The stager checks the archive, retains its licenses,
+reframes old classes across all seven selected JARs as described above, and
+stores entries uncompressed. This increases the JAR transfer to about 87 MB
+before HTTP compression. No redistribution clearance is implied.
+
+```sh
+cd frontend
+unset ATO_KOTLIN_LAYER
+ATO_WASM_EXPERIMENTAL=1 ATO_WASM_PYTHON=0 ATO_WASM_PORTS=jvm,kotlin \
+ATO_KOTLIN_LEGACY_ZIP=/external/kotlin-compiler-1.2.71.zip \
+NEXT_PUBLIC_BASE_PATH=/ato npm run build
+python3 scripts/serve-browser-preview.py out --base-path /ato
+# New terminal, set ATO_TEST_URL to the printed URL; sandboxed Chromium as above
+npm run smoke:browser -- kotlin
+# Stronger test (currently not passing end to end):
+ATO_KOTLIN_WORKER=kotlin-legacy ATO_KOTLIN_URL="$ATO_TEST_URL" ATO_KOTLIN_CDP="$ATO_TEST_CDP" \
+  node wasm/jvm-remainder/acceptance.mjs
+```
+
+This is opt-in only. A successful catalog run does not establish reliable
+60-second execution. Leave the limitations visible in the editor and keep
+the original 1.9.21 profile available for comparisons.

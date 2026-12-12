@@ -6,6 +6,9 @@ import { chromium } from '../../node_modules/playwright-core/index.mjs';
 const catalog = JSON.parse(await readFile(new URL('../../../languages.json', import.meta.url)));
 const base = new URL(process.env.ATO_KOTLIN_URL);
 if (!base.pathname.endsWith('/')) base.pathname += '/';
+const workerName = process.env.ATO_KOTLIN_WORKER || 'kotlin';
+assert.ok(['kotlin', 'kotlin-legacy'].includes(workerName));
+const workerURL = new URL(`wasm/${workerName}.js`, base).href;
 const browser = await chromium.connectOverCDP(process.env.ATO_KOTLIN_CDP);
 const page = await browser.contexts()[0].newPage();
 const decoder = new TextDecoder();
@@ -13,12 +16,13 @@ const decoder = new TextDecoder();
 function checkStatus(result, code) {
   assert.equal(result.type, 'done', JSON.stringify(result));
   assert.equal(result.code, code, decoder.decode(Uint8Array.from(result.stderr)));
+  assert.deepEqual(result.truncated, [false, false]);
 }
 
 async function run(language, code, { input = [], options = [], args = [] } = {}) {
-  return page.evaluate(({ language, code, input, options, args, base }) => new Promise(resolve => {
+  return page.evaluate(({ language, code, input, options, args, workerURL }) => new Promise(resolve => {
     const deadline = performance.now() + 60_000;
-    const worker = new Worker(new URL('wasm/kotlin.js', base));
+    const worker = new Worker(workerURL);
     const streams = { stdout: [], stderr: [] };
     function finish(result) {
       clearTimeout(timer);
@@ -34,13 +38,32 @@ async function run(language, code, { input = [], options = [], args = [] } = {})
     worker.onerror = error => finish({ type: 'error', message: error.message });
     worker.postMessage({ language, code: new TextEncoder().encode(code), input: Uint8Array.from(input),
       options, programArguments: args, timeout: 60 });
-  }), { language, code, input, options, args, base: base.href });
+  }), { language, code, input, options, args, workerURL });
 }
 
 try {
   await page.goto(base.href);
   assert.equal(await page.evaluate(() => crossOriginIsolated), true);
   const {code, output} = catalog.kotlin.hello_world;
+  // Cancel an active compiler load, then require a fresh execution on this page.
+  const loaded = page.waitForResponse(response => response.url().endsWith('/javabox-direct.data') && response.ok());
+  const created = page.waitForEvent('worker', worker => worker.url() === workerURL);
+  const handle = await page.evaluateHandle(({ code, workerURL }) => {
+    const worker = new Worker(workerURL);
+    worker.postMessage({language: 'kotlin', code: new TextEncoder().encode(code), input: new Uint8Array(),
+      options: [], programArguments: [], timeout: 60});
+    return worker;
+  }, {code, workerURL});
+  const active = await created;
+  await loaded;
+  const closed = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('Kotlin worker did not close')), 5000);
+    active.once('close', () => { clearTimeout(timer); resolve(); });
+  });
+  await handle.evaluate(worker => worker.terminate());
+  await closed;
+  await handle.dispose();
+  console.log('Kotlin parent worker closed during VM startup');
   for (let i = 1; i <= 2; i++) {
     const result = await run('kotlin', code);
     checkStatus(result, 0);
@@ -49,7 +72,7 @@ try {
   }
   const args = ['hello world', '', 'λ'];
   const input = [0, 10, 128, 255];
-  const io = await run('kotlin', `print(args.joinToString("|")); System.out.write(System.\`in\`.readAllBytes()); System.out.flush(); System.err.print("binary-marker")`, { input, args });
+  const io = await run('kotlin', `val bytes: ByteArray = System.\`in\`.readAllBytes(); print(args.joinToString("|")); System.out.write(bytes); System.out.flush(); System.err.print("binary-marker")`, { input, args });
   checkStatus(io, 0);
   assert.deepEqual(io.stdout, [...new TextEncoder().encode(args.join('|')), ...input]);
   assert.match(decoder.decode(Uint8Array.from(io.stderr)), /binary-marker/);

@@ -187,6 +187,24 @@ class StageProfilesTest(unittest.TestCase):
             self.assertEqual(bf.read_bytes(), b'new brainfuck')
             self.assertFalse(lua.exists())
 
+    def test_legacy_kotlin_requires_explicit_single_pinned_input(self):
+        stage = runpy.run_path(str(STAGER.with_name('stage-kotlin.py')))['stage']
+        archive = self.temp / 'compiler.zip'
+        archive.write_bytes(b'wrong')
+        dest = self.temp / 'kotlin'
+        dest.mkdir()
+        settings = {'ATO_KOTLIN_LAYER': '', 'ATO_KOTLIN_LEGACY_ZIP': str(archive),
+                    'ATO_WASM_EXPERIMENTAL': '0'}
+        with patch.dict(os.environ, settings), self.assertRaisesRegex(ValueError, 'local testing'):
+            stage(dest)
+        settings['ATO_WASM_EXPERIMENTAL'] = '1'
+        with patch.dict(os.environ, settings), self.assertRaisesRegex(ValueError, 'ZIP SHA-256'):
+            stage(dest)
+        settings['ATO_KOTLIN_LAYER'] = str(archive)
+        with patch.dict(os.environ, settings), self.assertRaisesRegex(ValueError, 'exactly one'):
+            stage(dest)
+        self.assertEqual(list(dest.iterdir()), [])
+
     def test_external_pyodide_cache_requires_matching_digest(self):
         with patch.dict(os.environ, {'ATO_PYODIDE_CACHE': str(self.temp)}):
             fetch = runpy.run_path(str(STAGER))['fetch']

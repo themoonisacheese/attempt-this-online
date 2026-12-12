@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Offline local-only Kotlin 1.9.21 stage. Never pulls an image or runs a container."""
+"""Offline local-only Kotlin stages. Never pulls an image or runs a container."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 LAYER = '3d6516fa28a7e0dc4627789a298423e8b928e343b38c97d7fad4611a46e9264d'
@@ -70,6 +72,52 @@ def stage(layer, dest):
             subprocess.run(['java', *FLAGS, '-cp', str(work) + os.pathsep + str(out / '*'),
                             'FullFrames', out / name, framed], check=True)
             framed.replace(out / name)
+        shutil.copyfile(HERE / 'README.md', out / 'ATO-KOTLIN.txt')
+        out.rename(dest)
+
+
+# Opt-in legacy CLI: this distribution has a built-in .kts evaluator.
+LEGACY_SHA256 = 'e48292fdfed42f44230bc01f92ffd17002101d8c5aeedfa3dba3cb29c5b6ea7b'
+LEGACY_BUILD = '1.2.71-release-64'
+LEGACY_JARS = [
+    'kotlin-compiler.jar', 'kotlin-stdlib.jar', 'kotlin-stdlib-jdk7.jar', 'kotlin-stdlib-jdk8.jar',
+    'kotlin-reflect.jar', 'kotlin-script-runtime.jar', 'annotations-13.0.jar',
+]
+
+
+def stage_legacy(archive, dest):
+    if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
+        raise ValueError('Refusing to overwrite an existing nonempty destination')
+    archive = archive.resolve(strict=True)
+    if archive.is_relative_to(HERE.parents[2]):
+        raise ValueError('Provide the Kotlin compiler ZIP outside the checkout')
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with archive.open('rb') as src, tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        if hashlib.file_digest(src, 'sha256').hexdigest() != LEGACY_SHA256:
+            raise ValueError('Wrong legacy Kotlin compiler ZIP SHA-256')
+        work = Path(tmp)
+        out = work / 'stage'
+        out.mkdir()
+        libs = work / 'lib'
+        libs.mkdir()
+        with zipfile.ZipFile(src) as z:
+            if z.read('kotlinc/build.txt').decode().strip() != LEGACY_BUILD:
+                raise ValueError('Unexpected legacy Kotlin compiler build')
+            for name in LEGACY_JARS:
+                with z.open('kotlinc/lib/' + name) as inp, (libs / name).open('xb') as target:
+                    shutil.copyfileobj(inp, target)
+            for name in z.namelist():
+                if name.startswith('kotlinc/license/') and not name.endswith('/'):
+                    path = out / name.removeprefix('kotlinc/')
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(z.read(name))
+        (out / 'build.txt').write_text(LEGACY_BUILD + '\n')
+        (out / 'jars.json').write_text(json.dumps(LEGACY_JARS) + '\n')
+        subprocess.run(['javac', *FLAGS, '-d', work, HERE / 'FullFrames.java'], check=True)
+        subprocess.run(['javac', '--release', '17', '-d', out, HERE / 'legacy/CompileServer.java'], check=True)
+        for name in LEGACY_JARS:
+            subprocess.run(['java', '-Xmx512m', *FLAGS, '-cp', str(work) + os.pathsep + str(libs / '*'),
+                            'FullFrames', libs / name, out / name, '--store'], check=True)
         shutil.copyfile(HERE / 'README.md', out / 'ATO-KOTLIN.txt')
         out.rename(dest)
 

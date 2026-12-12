@@ -76,7 +76,10 @@ async function run({ language, code, input, options, programArguments }) {
   const config = requestBytes(programArguments);
   const [{ default: createJVM }, jar, bootstrap] = await Promise.all([
     import(new URL('javabox-direct.mjs', JVM)),
-    Promise.all(["kotlin-scripting-common.jar", "kotlin-runner.jar", "kotlin-scripting-compiler-impl.jar", "kotlin-scripting-jvm.jar", "kotlin-stdlib-jdk8.jar", "kotlin-script-runtime.jar", "kotlin-main-kts.jar", "kotlin-stdlib-jdk7.jar", "kotlin-stdlib.jar", "trove4j.jar", "kotlin-reflect.jar", "kotlin-compiler.jar", "kotlinx-coroutines-core-jvm.jar", "kotlin-daemon-client.jar", "annotations-13.0.jar", "kotlin-scripting-compiler.jar", "kotlin-daemon.jar"].map(async name => [name,await asset(name)])),
+    (self.kotlinLegacy
+      ? asset('jars.json').then(bytes => JSON.parse(new TextDecoder().decode(bytes)))
+      : Promise.resolve(["kotlin-scripting-common.jar", "kotlin-runner.jar", "kotlin-scripting-compiler-impl.jar", "kotlin-scripting-jvm.jar", "kotlin-stdlib-jdk8.jar", "kotlin-script-runtime.jar", "kotlin-main-kts.jar", "kotlin-stdlib-jdk7.jar", "kotlin-stdlib.jar", "trove4j.jar", "kotlin-reflect.jar", "kotlin-compiler.jar", "kotlinx-coroutines-core-jvm.jar", "kotlin-daemon-client.jar", "annotations-13.0.jar", "kotlin-scripting-compiler.jar", "kotlin-daemon.jar"]))
+      .then(names => Promise.all(names.map(async name => [name, await asset(name)]))),
     asset('CompileServer.class'),
   ]);
   const stdout = output('stdout');

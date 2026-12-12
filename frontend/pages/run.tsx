@@ -652,6 +652,12 @@ ${markdownCode}
               >
                 Input
               </CollapsibleText>
+              {runtime?.worker === 'kotlin-legacy' && (
+                <p className="mb-2 text-sm text-gray-700 dark:text-gray-300">
+                  Experimental Kotlin/JVM 1.2.71 scripts, not current Kotlin. Compilation can exceed
+                  60 seconds. The browser JVM can print startup errors even on successful runs.
+                </p>
+              )}
               {runtime?.worker === 'scala3-js' && (
                 <p className="mb-2 text-sm text-gray-700 dark:text-gray-300">
                   Browser target: Scala.js. JVM-only libraries and numeric System.exit statuses are not supported.
