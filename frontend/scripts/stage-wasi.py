@@ -45,10 +45,12 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def unpack(name, cache, work):
+def unpack(name, cache, work, *, offline=False):
     url, sha256, dirname = SOURCES[name]
     archive = cache / (dirname + ('.tar.xz' if url.endswith('.tar.xz') else '.tar.gz'))
     if not archive.is_file() or digest(archive) != sha256:
+        if offline:
+            raise ValueError(f'Missing or incorrect pinned WASI archive: {archive}')
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             incoming = Path(temp) / archive.name
             subprocess.run(['curl', '--fail', '--location', '--silent', '--show-error',

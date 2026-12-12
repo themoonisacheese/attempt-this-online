@@ -6,7 +6,12 @@ It requires Python 3.12+ (or a Python with the tar `data` extraction filter),
 WASI SDK 34.0, Emscripten 3.1.69, Node, GCC, GNU Make, Perl, `patch`,
 `dpkg-deb`, and `curl`. The Emscripten 3.1.69 Debian toolchain was tested.
 All upstream inputs are SHA-256 checked. `ATO_MATH_SOURCE_CACHE` and
-`WASI_SDK_PATH` can provide offline caches. The x32 header packages are extracted
+`WASI_SDK_PATH` can provide offline inputs. For a shared offline build, set
+`ATO_WASI_SOURCE_CACHE` to the directory containing the pinned
+`wasi-libc-2e6fb9d8ee0c.tar.gz` from `stage-wasi.py`. Math checks that archive
+there without falling back to a download or a second copy in its own cache.
+When unset, standalone math looks for it in the math cache as before, and
+can download it on a cache miss. The x32 header packages are extracted
 for the upstream ngn/k freestanding build; no glibc or Linux object code is
 linked into the runtime.
 

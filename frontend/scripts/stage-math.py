@@ -3,6 +3,7 @@
 Usage: python3 frontend/scripts/stage-math.py [destination]
 Tools: curl, make, GCC, patch, dpkg-deb, Node, Perl, WASI SDK 34.0 and
 Emscripten 3.1.69. ATO_MATH_SOURCE_CACHE and WASI_SDK_PATH support offline builds.
+Set ATO_WASI_SOURCE_CACHE to require the pinned wasi-libc archive there.
 """
 import argparse
 import concurrent.futures
@@ -68,6 +69,15 @@ def download(name, cache):
     return path
 
 
+def unpack_libc(wasi, cache, work):
+    shared = os.environ.get('ATO_WASI_SOURCE_CACHE')
+    if shared is None:
+        return wasi['unpack']('wasi-libc', cache, work)
+    if not shared:
+        raise ValueError('ATO_WASI_SOURCE_CACHE must name a populated directory')
+    return wasi['unpack']('wasi-libc', Path(shared), work, offline=True)
+
+
 def stage(destination=None):
     destination = Path(destination or WASM / 'assets' / 'math').resolve()
     native = runpy.run_path(str(FRONTEND / 'scripts' / 'stage-native.py'))
@@ -99,7 +109,7 @@ def stage(destination=None):
             with tarfile.open(archive, 'r:gz') as tar:
                 tar.extractall(work, filter='data')
             shutil.copyfile(archive, source / archive.name)
-        libc, libc_archive = wasi['unpack']('wasi-libc', cache, work)
+        libc, libc_archive = unpack_libc(wasi, cache, work)
         shutil.copyfile(libc_archive, source / libc_archive.name)
         dirac, ngn, gp = work / DIRAC, work / 'k', work / GP
         for name, origin in {'dirac.txt': dirac / 'LICENSE', 'ngn-k.txt': ngn / 'LICENSE',
