@@ -203,13 +203,48 @@ def validate_asset_root():
         raise ValueError(f'Unexpected file in staged asset root: {path.name}; use a clean checkout')
 
 
+HELD_PROFILES = {'legacymes', 'husk-private', 'j-uby-private'}
+
+
+def require_private_checkout():
+    root = FRONTEND.parent.resolve()
+    requested = os.getenv('ATO_PRIVATE_BUILD_ROOT')
+    marker = root / '.ato-private-build'
+    magic = b'ATO private build; do not deploy\n'
+    if (os.getenv('ATO_WASM_EXPERIMENTAL') != '1' or not requested
+            or Path(requested).resolve() != root or marker.is_symlink() or not marker.is_file()
+            or marker.stat().st_size != len(magic) or marker.read_bytes() != magic):
+        raise ValueError('Held runtime profiles require a marked private checkout (ATO_PRIVATE_BUILD_ROOT)')
+
+
+def stage_profile(name, script, destination):
+    if name != 'legacymes':
+        return native_stage(script, destination)
+    # The standalone Funky2 stager must never receive a checkout path. Only
+    # the explicit private export may import its narrowly scoped output leaf.
+    with tempfile.TemporaryDirectory(prefix='ato-funky2-private-') as scratch:
+        private = Path(scratch) / 'assets'
+        entries = native_stage(script, private)
+        bundle = private / 'funky2'
+        if (set(private.iterdir()) != {bundle} or bundle.is_symlink() or not bundle.is_dir() or any(
+                path.is_symlink() or not (path.is_dir() or path.is_file()) for path in bundle.rglob('*'))):
+            raise ValueError('Unexpected Funky2 private asset tree')
+        shutil.copytree(bundle, destination / 'funky2')
+        return entries
+
+
+def selected_profiles():
+    return {name.strip() for name in os.getenv('ATO_WASM_PORTS', '').split(',') if name.strip()}
+
+
 def stage_optional_profiles(temp, registry, catalog):
     profiles = optional_profiles()
-    raw = os.getenv('ATO_WASM_PORTS', '')
-    selected = set(filter(None, (name.strip() for name in raw.split(','))))
+    selected = selected_profiles()
     unknown = selected - profiles.keys()
     if unknown:
         raise ValueError(f'Unknown ATO_WASM_PORTS profiles: {", ".join(sorted(unknown))}')
+    if HELD_PROFILES & selected:
+        require_private_checkout()
     if {'jvm', 'jvmmore', 'scala', 'kotlin'} & selected and os.getenv('ATO_WASM_EXPERIMENTAL') != '1':
         raise ValueError('The JVM previews are local-only; set ATO_WASM_EXPERIMENTAL=1 to test them')
     if {'raku', 'julia', 'ktye'} & selected and os.getenv('ATO_WASM_EXPERIMENTAL') != '1':
@@ -218,7 +253,8 @@ def stage_optional_profiles(temp, registry, catalog):
         raise ValueError('Scala.js asset staging is local-only pending release review (ATO_WASM_EXPERIMENTAL=1)')
     dependencies = {'yaml': 'wasi', 'nim': 'clang', 'cognate': 'clang',
                     'jvmmore': 'jvm', 'scala': 'jvm', 'kotlin': 'jvm',
-                    'kics': 'ghchost', 'nibbles': 'ghchost', 'objc': 'gxx'}
+                    'kics': 'ghchost', 'nibbles': 'ghchost', 'objc': 'gxx',
+                    'husk-private': 'ghchost', 'j-uby-private': 'ruby'}
     for profile, dependency in dependencies.items():
         if profile in selected and dependency not in selected:
             raise ValueError(f'The {profile} profile requires the {dependency} profile')
@@ -227,7 +263,7 @@ def stage_optional_profiles(temp, registry, catalog):
     for name in order:
         assets = temp / name
         assets.mkdir()
-        entries = native_stage(profiles[name], assets)
+        entries = stage_profile(name, profiles[name], assets)
         if not isinstance(entries, dict) or not entries:
             raise ValueError(f'{name}: stage must return runtime entries')
         for language, runtime in entries.items():
@@ -285,6 +321,8 @@ def python_enabled():
 
 
 def main():
+    if HELD_PROFILES & selected_profiles():
+        require_private_checkout()
     validate_asset_root()
     enabled = python_enabled()
     ASSETS.mkdir(parents=True, exist_ok=True)

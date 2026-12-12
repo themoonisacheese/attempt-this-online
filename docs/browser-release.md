@@ -1,10 +1,9 @@
 # Publishing a browser release
 
-Work from the [96-ID fixture checkpoint](browser-runtime-coverage.json). It is
-not a distribution allowlist. Do not copy the historical export or use the
-experimental switch as permission to publish. The 10 missing entries are outside
-this release's scope. Use a clean checkout and build only the profiles under
-review. Publish only to a static origin separate from authenticated services;
+The [fixture checkpoint](browser-runtime-coverage.json) collects evidence across
+private runs; it is not a distribution allowlist. Do not copy the historical
+export or use the experimental switch as permission to publish. Use a clean
+checkout and build only the profiles under review. Publish only to a static origin separate from authenticated services;
 there is no server execution API. Treat the whole export as downloadable.
 
 ## Review one exact candidate
@@ -48,7 +47,9 @@ there is no server execution API. Treat the whole export as downloadable.
    ```
 
    The verifier checks the approved path+hash map, exact reviewed registry IDs,
-   referential integrity of local links, and index content. It does **not** make
+   referential integrity of local links, and index content. It also rejects known
+   held IDs and private asset paths even if present in the reviewed inventory.
+   This is a backstop, not an exhaustive rights audit. It does **not** make
    a legal determination, prove external links provide complete source, or
    prove an arbitrary registry receipt was the one compiled into the app. Keep
    the receipt from that build and verify the editor on the intended host.

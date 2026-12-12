@@ -80,6 +80,36 @@ class StageProfilesTest(unittest.TestCase):
         self.assertEqual(self.registry, {})
         self.assertFalse((self.temp / 'ktye').exists())
 
+    def test_held_profile_requires_an_exact_private_checkout_marker(self):
+        root = self.temp.parent / 'checkout'
+        frontend = root / 'frontend'
+        (frontend / 'scripts').mkdir(parents=True)
+        (frontend / 'scripts/stage-legacymes.py').touch()
+        worker = self.assets.parent / 'legacymes-funky2.js'
+        worker.touch()
+        self.catalog['funky2'] = {}
+        self.stage.__globals__['FRONTEND'] = frontend
+
+        def stage_funky(script, destination):
+            self.assertEqual(script, 'stage-legacymes.py')
+            self.assertFalse(destination.is_relative_to(root))
+            bundle = destination / 'funky2'
+            bundle.mkdir(parents=True)
+            (bundle / 'PRIVATE-NO-REDISTRIBUTION.md').write_text('private')
+            return {'funky2': {'worker': 'legacymes-funky2', 'options': True}}
+
+        self.stage.__globals__['native_stage'] = stage_funky
+        with patch.dict(os.environ, {'ATO_WASM_PORTS': 'legacymes', 'ATO_WASM_EXPERIMENTAL': '1',
+                                     'ATO_PRIVATE_BUILD_ROOT': str(root)}):
+            with self.assertRaisesRegex(ValueError, 'marked private checkout'):
+                self.stage(self.temp, self.registry, self.catalog)
+            self.assertEqual(self.registry, {})
+            self.assertFalse((self.temp / 'legacymes').exists())
+            (root / '.ato-private-build').write_text('ATO private build; do not deploy\n')
+            self.stage(self.temp, self.registry, self.catalog)
+        self.assertEqual(self.registry, {'funky2': {'worker': 'legacymes-funky2', 'options': True}})
+        self.assertTrue((self.assets / 'legacymes/funky2/PRIVATE-NO-REDISTRIBUTION.md').is_file())
+
     def test_scala3_js_assets_require_a_private_build(self):
         (self.temp.parent / 'scripts/stage-scala3-js.py').touch()
         with patch.dict(os.environ, {'ATO_WASM_PORTS': 'scala3-js', 'ATO_WASM_EXPERIMENTAL': '0'}):

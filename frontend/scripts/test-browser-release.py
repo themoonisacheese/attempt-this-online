@@ -32,6 +32,18 @@ class ReleaseTest(unittest.TestCase):
     def verify(self):
         return GATE['verify'](self.export, self.registry, self.coverage, self.review)
 
+    def test_private_asset_denied_even_with_matching_inventory(self):
+        self.put('wasm/assets/unkernel-gcc/example.img', 'private')
+        self.review['files'] = GATE['inventory'](self.export)
+        with self.assertRaisesRegex(ValueError, 'private runtime files.*example.img'):
+            self.verify()
+
+    def test_held_id_denied_even_if_in_fixture_coverage(self):
+        self.registry['husk'] = self.registry['python']
+        self.coverage['fixtureVerified'].append('husk')
+        with self.assertRaisesRegex(ValueError, 'held IDs.*husk'):
+            self.verify()
+
     def test_exact_release(self):
         self.assertEqual(self.verify(), (1, 4))
         self.assertIn('href="../wasm/assets/LICENSE"', (self.export / 'licenses/index.html').read_text())

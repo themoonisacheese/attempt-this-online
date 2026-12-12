@@ -78,8 +78,24 @@ def render_index(review, files):
             + "\n".join(rows) + '\n</ul></html>\n')
 
 
+# These paths or IDs still have an explicit private-only or rights hold.
+# Retire entries in a reviewed change when the exact underlying hold is closed.
+PRIVATE_PREFIXES = tuple(f'wasm/assets/{name}/' for name in (
+    'legacymes', 'husk-private', 'j-uby-private', 'scala3-js', 'unkernel', 'unkernel-gcc',
+))
+HELD_IDS = frozenset({
+    'backhand', 'flip', 'minigolf', 'funky2', 'husk', 'j_uby', 'k_ktye',
+    'charcoal', 'jelly', 'thunno2', 'vyxal',
+})
+
+
 def verify(root, registry, coverage, review):
     actual = inventory(root)
+    private = sorted(path for path in actual if path.startswith(PRIVATE_PREFIXES)
+                     or PurePosixPath(path).name == 'PRIVATE-NO-REDISTRIBUTION.md')
+    held = sorted(registry.keys() & HELD_IDS)
+    if private or held:
+        raise ValueError(f'private runtime files or held IDs cannot be released: files={private[:10]}, IDs={held}')
     allowed = review["files"]
     if not isinstance(allowed, dict):
         raise ValueError("files must be a path-to-SHA-256 object")
